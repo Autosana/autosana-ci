@@ -1115,11 +1115,11 @@ fi
 if [ "$PLATFORM" = "web" ] && [ -n "$WEB_BROWSER" ]; then
   WEB_BROWSER_LOWER=$(echo "$WEB_BROWSER" | tr '[:upper:]' '[:lower:]' | tr -d ' ')
   case "$WEB_BROWSER_LOWER" in
-    chrome|chromium|firefox|edge|msedge)
+    chrome|chromium|firefox|edge|msedge|webkit)
       ;;
     *)
       echo "❌ ERROR: Unsupported 'web-browser' value: '$WEB_BROWSER'"
-      echo "   Allowed: chrome (default), chromium, firefox, edge"
+      echo "   Allowed: chrome (default), chromium, firefox, edge, webkit"
       echo "   Aliases: msedge -> edge"
       exit 1
       ;;
