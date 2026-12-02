@@ -38,10 +38,12 @@ jobs:
           prs=$(for number in $numbers; do
             gh pr view "$number" --repo "$GITHUB_REPOSITORY" \
               --json title,url,autoMergeRequest,statusCheckRollup \
-              --jq '([.statusCheckRollup[]?] | group_by([.workflowName, (.name // .context)]) | map(max_by(.startedAt))) as $latest
+              --jq '# Slack mrkdwn needs &, < and > escaped in text, or a > in a title ends the link.
+                def esc: gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;");
+                ([.statusCheckRollup[]?] | group_by([.workflowName, (.name // .context)]) | map(max_by(.startedAt))) as $latest
                 | (any($latest[]; (.conclusion // .state) | IN("FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED"))) as $failing
                 | select(.autoMergeRequest == null or $failing)
-                | "• <\(.url)|\(.title)>" + (if $failing then " (CI failing)" else "" end)' || exit 1
+                | "• <\(.url)|\(.title | esc)>" + (if $failing then " (CI failing)" else "" end)' || exit 1
           done)
           if [ -z "$prs" ]; then
             echo "No open Dependabot PRs."
