@@ -1116,6 +1116,18 @@ setup() {
     assert_output --partial '"web_browser": "msedge"'
 }
 
+@test "validation accepts webkit" {
+    export PLATFORM="web"
+    export APP_ID="my-app"
+    export URL="https://example.com"
+    export FLOW_IDS="uuid-1"
+    export WEB_BROWSER="WebKit"
+    export MOCK_POLL_RESPONSE_FILE="$PROJECT_ROOT/tests/fixtures/poll_all_passed.json"
+    run bash "$ENTRYPOINT"
+    assert_success
+    assert_output --partial '"web_browser": "WebKit"'
+}
+
 @test "suite teardown failure is allowed when every flow passed" {
     export FLOW_IDS="uuid-1"
     export MOCK_POLL_RESPONSE_FILE="$PROJECT_ROOT/tests/fixtures/poll_teardown_failure.json"
