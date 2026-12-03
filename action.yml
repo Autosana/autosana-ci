@@ -171,3 +171,6 @@ runs:
         DEPENDENCIES: ${{ inputs.dependencies }}
         MAX_CONCURRENCY: ${{ inputs.max-concurrency }}
         WAIT: ${{ inputs.wait }}
+branding:
+  icon: "check-circle"
+  color: "blue"
