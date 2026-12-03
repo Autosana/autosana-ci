@@ -38,6 +38,7 @@ _common_setup() {
     export DEVICES=""
     export PRIVATE_DEVICE=""
     export MAX_CONCURRENCY=""
+    export PRIORITY=""
     # Default to the blocking (wait) behavior so existing tests assert on the
     # full poll + summary path. No-wait tests override this explicitly.
     export WAIT="true"

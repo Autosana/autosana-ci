@@ -114,6 +114,9 @@ inputs:
   max-concurrency:
     description: "Whole number from 1 to 1000. Of the tests this step starts, at most this many run concurrently. The rest wait. Overrides each suite's saved limit for this run. Applies when an ID, key, folder, or label selector triggers tests. Runs that an upload starts use the limit saved on each automation."
     required: false
+  priority:
+    description: "Whole number from 1 to 100 (default 50). Higher priority starts first when tests wait. Needs a flow, suite, folder, or label selector."
+    required: false
   wait:
     description: "Wait for triggered flows to finish and gate the job on their result (default: true). Set to 'false' to trigger the flows, print their run links, and exit immediately without blocking CI. Applies when an ID, key, folder, or label selector triggers tests."
     required: false
@@ -170,4 +173,5 @@ runs:
         WEB_BROWSER: ${{ inputs.web-browser }}
         DEPENDENCIES: ${{ inputs.dependencies }}
         MAX_CONCURRENCY: ${{ inputs.max-concurrency }}
+        PRIORITY: ${{ inputs.priority }}
         WAIT: ${{ inputs.wait }}
