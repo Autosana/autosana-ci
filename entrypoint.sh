@@ -33,6 +33,18 @@ has_test_selector() {
     || [ -n "$SUITE_KEYS" ] || [ -n "$FLOW_KEYS" ] || [ -n "$FOLDER_PATHS" ]
 }
 
+# True when a run response refuses runs for lack of unmetered slots or names the API field.
+is_slot_refusal() {
+  # kcov-ignore-start
+  jq -e 'def names_field: tostring | contains("limit_to_unmetered_slots");
+    (if (.detail | type) == "object"
+      then .detail.code == "UNMETERED_SLOTS_EXCEEDED" or (.detail.detail | names_field)
+      else ((.detail // "") | names_field) end)
+    or any(.errors[]?; (if type == "object" then .message else . end) | names_field)' >/dev/null 2>&1 <<< "$1"
+  # kcov-ignore-end
+}
+SLOT_REFUSAL_HINT="   Set limit-to-unmetered-slots: false on this step to pay for device time."
+
 KEY_SELECTOR_MODE=false
 if [ -n "$FLOW_KEYS" ] || [ -n "$SUITE_KEYS" ] || [ -n "$FOLDER_PATHS" ]; then
   KEY_SELECTOR_MODE=true
@@ -1297,6 +1309,9 @@ rm -f "$RUN_HEADERS_FILE"
 if [ "$HTTP_STATUS" != "200" ]; then
   echo "❌ ERROR: Failed to trigger flows (HTTP $HTTP_STATUS)"
   echo "   Response: $JSON_RESPONSE"
+  if is_slot_refusal "$JSON_RESPONSE"; then
+    echo "$SLOT_REFUSAL_HINT"
+  fi
   exit 1
 fi
 
@@ -1327,6 +1342,9 @@ echo "   Batch ID: $BATCH_ID"
 echo "$JSON_RESPONSE" | jq -r '.errors[]? | (if type == "string" then . elif type == "object" and (.message | type) == "string" then .message else tojson end) | gsub("\r"; "\n") | (split("\n")[0] // "") | gsub("##\\["; "# #[") | select(length > 0)' 2>/dev/null | while IFS= read -r refusal; do
   echo "⚠️  $refusal"
 done
+if is_slot_refusal "$JSON_RESPONSE"; then
+  echo "$SLOT_REFUSAL_HINT"
+fi
 echo ""
 
 # Publish before polling so failed or interrupted tests still expose their batch.
@@ -1389,6 +1407,7 @@ fi
 echo "⏳ Waiting for results..."
 echo ""
 
+SLOT_WAIT_SHOWN=false
 while true; do
   # kcov-ignore-start
   STATUS_RESPONSE=$(curl -s -X GET "$API_BASE_URL/api/v1/runs/status?batch_id=$BATCH_ID" \
@@ -1447,6 +1466,14 @@ while true; do
       fi
     done
   done
+
+  # Say so when runs start waiting for a slot, and again only after a poll without the wait.
+  if echo "$STATUS_RESPONSE" | jq -e 'any(.run_groups[]?; .waiting_for? == "unmetered_slot")' >/dev/null 2>&1; then
+    [ "$SLOT_WAIT_SHOWN" = "true" ] || echo "⏳ Waiting for a free unmetered slot."
+    SLOT_WAIT_SHOWN=true
+  else
+    SLOT_WAIT_SHOWN=false
+  fi
 
   IS_COMPLETE=$(echo "$STATUS_RESPONSE" | jq -r '.is_complete')
   if [ "$IS_COMPLETE" = "true" ]; then
