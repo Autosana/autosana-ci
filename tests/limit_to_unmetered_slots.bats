@@ -162,6 +162,7 @@ _assert_key_absent() {
 
     assert_success
     assert_output --partial "⚠️  The action ignores 'limit-to-unmetered-slots' because this step selects no flow, suite, folder, or label."
+    assert_output --partial "   Runs that the upload starts follow your company's setting."
     _assert_key_absent CONFIRM_UPLOAD
     [ ! -e "$MOCK_CURL_CAPTURE_DIR/RUN_FLOWS.json" ]
 }

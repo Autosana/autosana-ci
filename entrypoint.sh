@@ -353,6 +353,7 @@ if [ -n "$LIMIT_TO_UNMETERED_SLOTS_VALUE" ]; then
   esac
   if ! has_test_selector; then
     echo "⚠️  The action ignores 'limit-to-unmetered-slots' because this step selects no flow, suite, folder, or label."
+    echo "   Runs that the upload starts follow your company's setting."
   fi
 fi
 
@@ -1321,6 +1322,11 @@ else
   echo "✅ Triggered $FLOW_RUN_COUNT flow(s)"
 fi
 echo "   Batch ID: $BATCH_ID"
+
+# One line per server error, so a reason cannot emit a workflow command.
+echo "$JSON_RESPONSE" | jq -r '.errors[]? | (if type == "string" then . elif type == "object" and (.message | type) == "string" then .message else tojson end) | gsub("\r"; "\n") | (split("\n")[0] // "") | select(length > 0)' 2>/dev/null | while IFS= read -r refusal; do
+  echo "⚠️  $refusal"
+done
 echo ""
 
 # Publish before polling so failed or interrupted tests still expose their batch.
