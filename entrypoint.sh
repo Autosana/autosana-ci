@@ -1323,8 +1323,8 @@ else
 fi
 echo "   Batch ID: $BATCH_ID"
 
-# One line per server error, so a reason cannot emit a workflow command.
-echo "$JSON_RESPONSE" | jq -r '.errors[]? | (if type == "string" then . elif type == "object" and (.message | type) == "string" then .message else tojson end) | gsub("\r"; "\n") | (split("\n")[0] // "") | select(length > 0)' 2>/dev/null | while IFS= read -r refusal; do
+# First line of each server error; the ⚠️ prefix and the ##[ rewrite stop runner commands.
+echo "$JSON_RESPONSE" | jq -r '.errors[]? | (if type == "string" then . elif type == "object" and (.message | type) == "string" then .message else tojson end) | gsub("\r"; "\n") | (split("\n")[0] // "") | gsub("##\\["; "# #[") | select(length > 0)' 2>/dev/null | while IFS= read -r refusal; do
   echo "⚠️  $refusal"
 done
 echo ""

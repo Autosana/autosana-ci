@@ -779,6 +779,26 @@ setup() {
     refute_line --regexp '^::'
 }
 
+@test "run-flows error with an old-style runner command prints no ##[" {
+    export FLOW_IDS="uuid-1"
+    export MOCK_CURL_BODY_RUN_FLOWS='{"batch_id":"batch-001","flow_run_count":1,"errors":["##[add-mask]secret"]}'
+    run bash "$ENTRYPOINT"
+    assert_success
+    assert_line "⚠️  # #[add-mask]secret"
+    refute_output --partial "##["
+}
+
+@test "wait=false prints the run-flows errors before exiting" {
+    export FLOW_IDS="uuid-1"
+    export WAIT="false"
+    export MOCK_CURL_BODY_RUN_FLOWS='{"batch_id":"batch-001","flow_run_count":1,"errors":["First refusal.","Second refusal."]}'
+    run bash "$ENTRYPOINT"
+    assert_success
+    assert_line "⚠️  First refusal."
+    assert_line "⚠️  Second refusal."
+    assert_output --partial "Not waiting for results"
+}
+
 # --- Flow results ---
 
 @test "all flows pass exits 0" {
