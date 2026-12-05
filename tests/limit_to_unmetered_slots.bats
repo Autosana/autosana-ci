@@ -169,7 +169,10 @@ _assert_key_absent() {
 
 SLOT_SENTENCE="Your company has no mobile virtual slots. Send limit_to_unmetered_slots false to pay for device time."
 STEP_INPUT_LINE="   Set limit-to-unmetered-slots: false on this step to pay for device time."
-SLOT_WAIT_LINE="Waiting for a free unmetered slot."
+SLOT_WAIT_LINE="⏳ Waiting for a free unmetered slot."
+# Backend app/services/slot_limit.py CHOICE_NOT_STORED_DETAIL and SETTING_UNREAD_DETAIL.
+CHOICE_NOT_STORED="Autosana could not store limit_to_unmetered_slots for this run, so nothing ran. Send limit_to_unmetered_slots false to pay for device time."
+SETTING_UNREAD="Autosana could not read your company's slot setting, so nothing ran. Try the run again."
 
 _count_lines() {
     grep -cxF -- "$1" <<< "$output" || true
@@ -250,13 +253,38 @@ _poll_sequence() {
     done
 }
 
+@test "a plain-text slot error names the step input once" {
+    export LIMIT_TO_UNMETERED_SLOTS="true"
+    export MOCK_CURL_STATUS_RUN_FLOWS="503"
+    export MOCK_CURL_BODY_RUN_FLOWS="{\"detail\":\"$CHOICE_NOT_STORED\"}"
+
+    run bash "$ENTRYPOINT"
+
+    assert_failure
+    assert_output --partial "❌ ERROR: Failed to trigger flows (HTTP 503)"
+    assert_output --partial "$CHOICE_NOT_STORED"
+    [ "$(_count_lines "$STEP_INPUT_LINE")" -eq 1 ]
+}
+
+@test "an unread slot setting does not name the step input" {
+    export LIMIT_TO_UNMETERED_SLOTS="true"
+    export MOCK_CURL_STATUS_RUN_FLOWS="503"
+    export MOCK_CURL_BODY_RUN_FLOWS="{\"detail\":\"$SETTING_UNREAD\"}"
+
+    run bash "$ENTRYPOINT"
+
+    assert_failure
+    assert_output --partial "$SETTING_UNREAD"
+    [ "$(_count_matches "limit-to-unmetered-slots")" -eq 0 ]
+}
+
 @test "the poll prints the slot wait once across three waiting polls" {
     _poll_sequence waiting waiting waiting waiting done
 
     run bash "$ENTRYPOINT"
 
     assert_success
-    [ "$(_count_matches "$SLOT_WAIT_LINE")" -eq 1 ]
+    [ "$(_count_lines "$SLOT_WAIT_LINE")" -eq 1 ]
 }
 
 @test "the poll prints the slot wait again only after a poll without the wait" {
@@ -265,7 +293,7 @@ _poll_sequence() {
     run bash "$ENTRYPOINT"
 
     assert_success
-    [ "$(_count_matches "$SLOT_WAIT_LINE")" -eq 2 ]
+    [ "$(_count_lines "$SLOT_WAIT_LINE")" -eq 2 ]
 }
 
 @test "a status response without waiting_for prints no slot wait" {
@@ -274,5 +302,5 @@ _poll_sequence() {
     run bash "$ENTRYPOINT"
 
     assert_success
-    [ "$(_count_matches "$SLOT_WAIT_LINE")" -eq 0 ]
+    [ "$(_count_matches "Waiting for a free unmetered slot")" -eq 0 ]
 }
