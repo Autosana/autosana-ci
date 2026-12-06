@@ -1348,6 +1348,23 @@ fi
 echo "   Batch ID: $BATCH_ID"
 echo ""
 
+# A 200 can still carry reasons why some requested tests did not start.
+NOT_STARTED_COUNT=$(echo "$JSON_RESPONSE" | jq '.errors | if type == "array" then length else 0 end')
+if [ "$NOT_STARTED_COUNT" -gt 0 ]; then
+  echo "❌ ERROR: Autosana did not start $NOT_STARTED_COUNT requested test(s) or suite(s):"
+  echo "$JSON_RESPONSE" | jq -r '.errors[] | (if type == "string" then . else tojson end) | gsub("[\\r\\n]+"; " ") | "   - " + .'
+  echo ""
+fi
+
+# Exits 0, or 1 when Autosana did not start a requested test.
+exit_ok_unless_tests_not_started() {
+  if [ "$NOT_STARTED_COUNT" -gt 0 ]; then
+    echo "❌ ERROR: The started tests did not cause a failure. This step fails because Autosana did not start $NOT_STARTED_COUNT requested test(s) or suite(s)."
+    exit 1
+  fi
+  exit 0
+}
+
 # Publish before polling so failed or interrupted tests still expose their batch.
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
   printf 'batch-id=%s\n' "$BATCH_ID" >> "$GITHUB_OUTPUT"
@@ -1386,12 +1403,12 @@ if echo "$INIT_RESPONSE" | jq empty 2>/dev/null; then
 fi
 
 # Fire-and-forget: flows are triggered and running on Autosana. Don't block
-# the CI job on results — exit 0 now.
+# the CI job on results.
 if [ "$WAIT_LOWER" = "false" ]; then
   echo "🏃 Not waiting for results (wait: false)."
   if [ "$FLOW_RUN_COUNT" = "0" ] && [ "$SNOOZED_FLOW_COUNT" != "0" ]; then
     echo "✅ 0 ran, all $SNOOZED_FLOW_COUNT snoozed."
-    exit 0
+    exit_ok_unless_tests_not_started
   fi
   # Only point at "the links above" when we actually printed them. The
   # initial status GET is best-effort (it can fail on a transient blip),
@@ -1402,7 +1419,7 @@ if [ "$WAIT_LOWER" = "false" ]; then
   else
     echo "   $FLOW_RUN_COUNT flow(s) are running on Autosana — track them in the dashboard (batch $BATCH_ID)."
   fi
-  exit 0
+  exit_ok_unless_tests_not_started
 fi
 
 echo "⏳ Waiting for results..."
@@ -1530,10 +1547,10 @@ SNOOZED_NOTE=""
 [ "$SNOOZED" -gt 0 ] && SNOOZED_NOTE=" ($SNOOZED snoozed)"
 if [ "$TOTAL" -gt 0 ] && [ "$PASSED" -eq "$TOTAL" ]; then
   echo "✅ All flows passed ($PASSED/$TOTAL)$SNOOZED_NOTE."
-  exit 0
+  exit_ok_unless_tests_not_started
 elif [ "$TOTAL" -eq 0 ] && [ "$PASSED" -eq 0 ] && [ "$SNOOZED" -gt 0 ]; then
   echo "✅ 0 ran, all $SNOOZED snoozed."
-  exit 0
+  exit_ok_unless_tests_not_started
 elif [ "$TOTAL" -eq 0 ] && [ "$PASSED" -eq 0 ]; then
   echo "❌ No flows ran (TOTAL=$TOTAL). Refusing to report success."
 else
