@@ -1263,7 +1263,7 @@ echo "   Request Payload:"
 echo "$RUN_PAYLOAD" | _redact_payload | jq '.'
 echo ""
 
-# Another job of the same workflow may still be uploading this commit's build.
+# Another job may still be uploading a build this run needs at this commit.
 # Retry only the 404s the backend tags as build_not_found.
 BUILD_WAIT_INTERVAL=15
 BUILD_WAIT_ATTEMPTS=40
@@ -1284,20 +1284,31 @@ while true; do
   JSON_RESPONSE=$(echo "$RESPONSE" | head -n 1)
   HTTP_STATUS=$(echo "$RESPONSE" | grep "HTTP Status:" | cut -d' ' -f3)
 
-  if [ "$PLATFORM" = "web" ] || [ -n "$BUILD_PATH" ] || [ "$HTTP_STATUS" != "404" ] \
+  if [ "$PLATFORM" = "web" ] || [ "$HTTP_STATUS" != "404" ] \
+    || { [ -n "$BUILD_PATH" ] && [ "$DEVICE_APP_NEEDS_COMMIT_BUILD" != "true" ]; } \
     || ! tr -d '\r' < "$RUN_HEADERS_FILE" | grep -qix 'x-autosana-error: build_not_found'; then
     break
   fi
   if [ "$attempt" -ge "$BUILD_WAIT_ATTEMPTS" ]; then
     echo "❌ ERROR: No build for commit $COMMIT_SHA after $((BUILD_WAIT_ATTEMPTS * BUILD_WAIT_INTERVAL / 60)) minutes."
-    echo "   Upload one with build-path in this job or another job of this workflow."
+    if [ -z "$BUILD_PATH" ]; then
+      echo "   Upload one with build-path in this job or another job of this workflow."
+    fi
     if [ "$DEVICE_APP_NEEDS_COMMIT_BUILD" = "true" ]; then
       echo "   A devices entry that names another app needs that app's build at this commit, or an app_build_id."
     fi
     echo "   Response: $JSON_RESPONSE"
     exit 1
   fi
-  echo "⏳ Waiting for the $PLATFORM build of $BUNDLE_ID at commit $COMMIT_SHA (attempt $attempt/$BUILD_WAIT_ATTEMPTS)..."
+  WAIT_REASON=""
+  if [ "$DEVICE_APP_NEEDS_COMMIT_BUILD" = "true" ]; then
+    WAIT_REASON=$(echo "$JSON_RESPONSE" | jq -r '.detail // empty' 2>/dev/null || true)
+  fi
+  if [ -n "$WAIT_REASON" ]; then
+    printf '⏳ Waiting for a build at commit %s (attempt %s/%s): %s\n' "$COMMIT_SHA" "$attempt" "$BUILD_WAIT_ATTEMPTS" "$WAIT_REASON"
+  else
+    echo "⏳ Waiting for the $PLATFORM build of $BUNDLE_ID at commit $COMMIT_SHA (attempt $attempt/$BUILD_WAIT_ATTEMPTS)..."
+  fi
   attempt=$((attempt + 1))
   sleep "$BUILD_WAIT_INTERVAL"
 done

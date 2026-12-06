@@ -68,6 +68,40 @@ setup() {
 
     assert_success
     [ "$(grep -cx RUN_FLOWS "$MOCK_CURL_CALL_LOG")" -eq 2 ]
+    assert_output --partial "Waiting for a build at commit abcdef0123456789abcdef0123456789abcdef01 (attempt 1/40): Device 2: No app build found for commit 'abcdef012345'; upload a build for this ref first"
+    refute_output --partial "Waiting for the android build of com.example.app"
+}
+
+@test "no build-path prints the backend's wait reason as plain text" {
+    export MOCK_RUN_FLOWS_STATUS_SEQUENCE="404,200"
+    export MOCK_RUN_FLOWS_404_BODY='{"detail":"Device 2: 50%s done $(echo injected) `id`"}'
+    export DEVICES='[{"physical": false}, {"physical": false, "bundle_id": "com.example.rider"}]'
+
+    run bash "$ENTRYPOINT"
+
+    assert_success
+    assert_output --partial '(attempt 1/40): Device 2: 50%s done $(echo injected) `id`'
+}
+
+@test "no build-path falls back to the step's app when the wait reason is empty" {
+    export MOCK_RUN_FLOWS_STATUS_SEQUENCE="404,200"
+    export MOCK_RUN_FLOWS_404_BODY='{}'
+    export DEVICES='[{"physical": false}, {"physical": false, "bundle_id": "com.example.rider"}]'
+
+    run bash "$ENTRYPOINT"
+
+    assert_success
+    assert_output --partial "Waiting for the android build of com.example.app at commit abcdef0123456789abcdef0123456789abcdef01 (attempt 1/40)"
+}
+
+@test "no build-path explains a missing build when an entry names app_id alone" {
+    export MOCK_RUN_FLOWS_STATUS_SEQUENCE="404"
+    export DEVICES='[{"physical": false}, {"physical": false, "app_id": "v7.12.0"}]'
+
+    run bash "$ENTRYPOINT"
+
+    assert_failure
+    assert_output --partial "A devices entry that names another app needs that app's build at this commit, or an app_build_id."
 }
 
 @test "no build-path explains another device's missing build after the wait" {
@@ -113,6 +147,32 @@ setup() {
     assert_failure
     run cat "$MOCK_CURL_CALL_LOG"
     assert_output "$(printf 'START_UPLOAD\nUPLOAD_FILE\nCONFIRM_UPLOAD\nRUN_FLOWS')"
+}
+
+@test "build-path set waits for another device's app build, then starts the run" {
+    export BUILD_PATH="$PROJECT_ROOT/tests/fixtures/dummy.apk"
+    export MOCK_RUN_FLOWS_STATUS_SEQUENCE="404,200"
+    export DEVICES='[{"physical": false}, {"physical": false, "bundle_id": "com.example.rider"}]'
+
+    run bash "$ENTRYPOINT"
+
+    assert_success
+    assert_output --partial "Triggered 2 flow(s)"
+    run grep -vx POLL_STATUS "$MOCK_CURL_CALL_LOG"
+    assert_output "$(printf 'START_UPLOAD\nUPLOAD_FILE\nCONFIRM_UPLOAD\nRUN_FLOWS\nRUN_FLOWS')"
+}
+
+@test "build-path set gives up on another device's app build without the upload hint" {
+    export BUILD_PATH="$PROJECT_ROOT/tests/fixtures/dummy.apk"
+    export MOCK_RUN_FLOWS_STATUS_SEQUENCE="404"
+    export DEVICES='[{"physical": false}, {"physical": false, "bundle_id": "com.example.rider"}]'
+
+    run bash "$ENTRYPOINT"
+
+    assert_failure
+    [ "$(grep -cx RUN_FLOWS "$MOCK_CURL_CALL_LOG")" -eq 40 ]
+    assert_output --partial "A devices entry that names another app needs that app's build at this commit, or an app_build_id."
+    refute_output --partial "Upload one with build-path"
 }
 
 @test "build-path set keeps today's upload, confirm and run sequence" {

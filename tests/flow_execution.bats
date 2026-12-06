@@ -388,7 +388,7 @@ setup() {
 
 @test "devices JSON sends each device's app fields" {
     export FLOW_IDS="uuid-1"
-    export DEVICES='[{"physical": false}, {"physical": false, "bundle_id": " com.example.rider ", "app_build_id": "0A1B2C3D-0000-4000-8000-000000000001"}]'
+    export DEVICES='[{"physical": false}, {"physical": false, "bundle_id": " com.example.rider ", "app_build_id": " 0A1B2C3D-0000-4000-8000-000000000001\t"}]'
     export MOCK_CURL_CAPTURE_DIR="$BATS_TEST_TMPDIR/device-apps"
     export MOCK_POLL_RESPONSE_FILE="$PROJECT_ROOT/tests/fixtures/poll_all_passed.json"
 
@@ -399,6 +399,20 @@ setup() {
       .devices[1] == {physical: false, bundle_id: "com.example.rider", app_build_id: "0a1b2c3d-0000-4000-8000-000000000001"}
       and .devices[0] == {physical: false}
     ' "$MOCK_CURL_CAPTURE_DIR/RUN_FLOWS.json"
+    assert_success
+}
+
+@test "devices JSON passes an app on Device 1 only through unchanged" {
+    export FLOW_IDS="uuid-1"
+    export DEVICES='[{"physical": false, "bundle_id": "com.example.rider"}, {"physical": false}]'
+    export MOCK_CURL_CAPTURE_DIR="$BATS_TEST_TMPDIR/device-1-app"
+    export MOCK_POLL_RESPONSE_FILE="$PROJECT_ROOT/tests/fixtures/poll_all_passed.json"
+
+    run bash "$ENTRYPOINT"
+
+    assert_success
+    run jq -e '.devices == [{physical: false, bundle_id: "com.example.rider"}, {physical: false}]' \
+        "$MOCK_CURL_CAPTURE_DIR/RUN_FLOWS.json"
     assert_success
 }
 
@@ -425,6 +439,33 @@ setup() {
     assert_output --partial "app_build_id must be a build ID."
     assert_output --partial "Find the build ID with the List App Builds API: GET /api/v1/apps/<app UUID>/builds."
     refute_output --partial "Triggering flows"
+}
+
+@test "devices JSON rejects an app_build_id that is blank after trimming" {
+    export FLOW_IDS="uuid-1"
+    export DEVICES='[{"physical": false}, {"physical": false, "app_build_id": " \t "}]'
+
+    run bash "$ENTRYPOINT"
+
+    assert_failure
+    assert_output --partial "app_build_id must be a build ID."
+    refute_output --partial "Triggering flows"
+}
+
+@test "devices JSON refuses a non-string or null app field with the field list" {
+    export FLOW_IDS="uuid-1"
+    for field in bundle_id app_id app_build_id; do
+        for value in 7 null; do
+            export DEVICES="[{\"physical\": false}, {\"physical\": false, \"$field\": $value}]"
+
+            run bash "$ENTRYPOINT"
+
+            assert_failure
+            assert_output --partial "each device may only contain physical, model, os_version, match, private_device_id, private_device_name, bundle_id, app_id, and app_build_id, with valid values."
+            refute_output --partial "jq:"
+            refute_output --partial "Triggering flows"
+        done
+    done
 }
 
 @test "devices JSON rejects a blank bundle_id" {

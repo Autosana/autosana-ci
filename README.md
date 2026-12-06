@@ -84,7 +84,7 @@ Shared optional inputs:
 - `os-version`: Mobile runs only. OS version supported by the selected model, such as `17`, or `latest`. Two-device flows use it for both devices.
 - `model-match`: Real-device runs only. `similar` (default) lets a busy pinned `device-model` fall back to a similar free model; `exact` keeps that model.
 - `os-version-match`: Real-device runs only. `similar` (default) lets a busy pinned `os-version` fall back to a nearby version; `exact` keeps that version. With nothing acceptable free, runs wait up to 5 minutes, then fail.
-- `devices`: Mobile runs only. JSON array of exactly two ordered device selections, used instead of the device inputs above to choose each device of a two-device flow. One-device flows in the same run use the first entry. An entry can name one of your private devices with `private_device_id` or `private_device_name`. An entry can also run another app, named with `bundle_id` or `app_id`, and pin a build with `app_build_id`. See [Run a different app on each device](#run-a-different-app-on-each-device).
+- `devices`: Mobile runs only. JSON array of exactly two ordered device selections, used instead of the device inputs above to choose each device of a two-device flow. One-device flows in the same run use the first entry and run the step's app. An entry can name one of your private devices with `private_device_id` or `private_device_name`. An entry can also run another app, named with `bundle_id` or `app_id`, and pin a build with `app_build_id`. See [Run a different app on each device](#run-a-different-app-on-each-device).
 - `private-device`: Mobile runs only. ID or name of one of your private devices (your own phones). Runs the triggered flows on that phone. Implies `physical-device: true`. See [Run on a private device](#run-on-a-private-device).
 
 Direct test runs resolve code-managed flows, suites, and labels from the exact
@@ -163,7 +163,8 @@ To choose each device of a two-device flow, pass an ordered JSON array through
 `devices` instead. Each entry supports `physical`, `model`, `os_version`, and `match` (for example `{"os_version": "exact"}`).
 An entry can instead name a private device with `private_device_id` or
 `private_device_name` (see [Run on a private device](#run-on-a-private-device)).
-One-device flows in the same run use the first entry. Do not combine `devices`
+One-device flows in the same run use the first entry and run the step's app.
+Do not combine `devices`
 with `physical-device`, `device-model`, `os-version`, `model-match`, or `os-version-match`.
 
 ```yaml
@@ -188,15 +189,18 @@ virtual devices.
 
 Each device of a two-device flow runs the step's app (`bundle-id`), unless the
 device's `devices` entry names another app with `bundle_id` or `app_id`.
-`app_id` takes an app UUID or a custom app ID, like the `app-id` input. Set
-both fields when several apps share one bundle ID. The other app must use the
-same platform and environment as the step's app.
+`app_id` takes an app UUID or a custom app ID. Set both fields when several
+apps share one bundle ID. The other app must use the same platform and
+environment as the step's app.
 
-Without `app_build_id`, the device runs the other app's build from the
-workflow's commit, never an older build. Upload that build before the step
-that runs tests, as in the example below. A step without `build-path` waits up
-to 10 minutes for the other app's build too. A step with `build-path` does not
-wait, and fails at once when that build is missing.
+Without `app_build_id`, the device runs the other app's build from this commit
+(see [Commit detection](#commit-detection-and-trusted-checkouts)), never an
+older build. Upload that build before the step that runs tests, as in the
+example below. When the apps build in separate jobs, run the tests in a job
+that `needs:` both build jobs. A step with or without `build-path` waits up to
+10 minutes for the other app's build. The wait cannot cover an app that nobody
+has uploaded yet when the entry names that app with `app_id` alone. Name a new
+app with `bundle_id` instead.
 
 To run a build from another commit or repository, set `app_build_id` to that
 build's ID. Find the ID with
