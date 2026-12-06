@@ -13,6 +13,28 @@ _run_response_with_errors() {
     MOCK_CURL_BODY_RUN_FLOWS=$(jq -cn --argjson errors "$1" '{batch_id: "batch-001", flow_run_count: 2, errors: $errors}')
 }
 
+_line_number_of() {
+    grep -nF -m1 -- "$1" <<< "$output" | cut -d: -f1
+}
+
+@test "reasons print after the batch ID and before the flow links" {
+    _run_response_with_errors '["Device 2 app has no build at this commit.", "Suite Smoke has no tests."]'
+
+    run bash "$ENTRYPOINT"
+
+    assert_failure 1
+    batch=$(_line_number_of "   Batch ID: batch-001")
+    header=$(_line_number_of "❌ ERROR: Autosana did not start 2 requested test(s) or suite(s):")
+    first=$(_line_number_of "   - Device 2 app has no build at this commit.")
+    second=$(_line_number_of "   - Suite Smoke has no tests.")
+    links=$(_line_number_of "📋 Flows:")
+    [ -n "$batch" ] && [ -n "$links" ]
+    [ "$batch" -lt "$header" ]
+    [ "$header" -lt "$first" ]
+    [ "$first" -lt "$second" ]
+    [ "$second" -lt "$links" ]
+}
+
 @test "tests Autosana did not start fail the step after the started tests pass" {
     _run_response_with_errors '["Device 2 app com.example.other has no build at commit abc123.", "Suite Smoke has no tests."]'
 
@@ -24,7 +46,7 @@ _run_response_with_errors() {
     assert_output --partial "   - Suite Smoke has no tests."
     assert_output --partial "📋 Flows:"
     assert_output --partial "All flows passed (2/2)."
-    assert_line "❌ ERROR: The started tests did not cause a failure. This step fails because Autosana did not start 2 requested test(s) or suite(s)."
+    assert_line "❌ ERROR: This step fails because Autosana did not start 2 requested test(s) or suite(s)."
     run cat "$GITHUB_OUTPUT"
     assert_output "batch-id=batch-001"
 }
@@ -38,7 +60,7 @@ _run_response_with_errors() {
     assert_failure 1
     assert_output --partial "   - Device 2 app has no build at this commit."
     assert_output --partial "2 flow(s) are running on Autosana"
-    assert_line "❌ ERROR: The started tests did not cause a failure. This step fails because Autosana did not start 1 requested test(s) or suite(s)."
+    assert_line "❌ ERROR: This step fails because Autosana did not start 1 requested test(s) or suite(s)."
     run cat "$GITHUB_OUTPUT"
     assert_output "batch-id=batch-001"
 }
@@ -51,7 +73,7 @@ _run_response_with_errors() {
 
     assert_failure 1
     assert_output --partial "✅ 0 ran, all 2 snoozed."
-    assert_line "❌ ERROR: The started tests did not cause a failure. This step fails because Autosana did not start 1 requested test(s) or suite(s)."
+    assert_line "❌ ERROR: This step fails because Autosana did not start 1 requested test(s) or suite(s)."
 }
 
 @test "tests Autosana did not start fail a wait false step whose started tests are all snoozed" {
@@ -63,7 +85,7 @@ _run_response_with_errors() {
 
     assert_failure 1
     assert_output --partial "✅ 0 ran, all 2 snoozed."
-    assert_line "❌ ERROR: The started tests did not cause a failure. This step fails because Autosana did not start 1 requested test(s) or suite(s)."
+    assert_line "❌ ERROR: This step fails because Autosana did not start 1 requested test(s) or suite(s)."
 }
 
 @test "tests Autosana did not start keep the failed-tests message when a started test fails" {
@@ -75,7 +97,7 @@ _run_response_with_errors() {
     assert_failure 1
     assert_output --partial "   - Suite Smoke has no tests."
     assert_output --partial "did not pass"
-    refute_output --partial "The started tests did not cause a failure."
+    refute_output --partial "This step fails because"
 }
 
 @test "a reason that spans lines prints on one line" {

@@ -839,7 +839,7 @@ echo ""
 
 # Normalize the wait flag. Default is "true" (block on results and gate the
 # job) to preserve the existing contract. "false" means fire-and-forget:
-# trigger the flows, print their links, and exit 0 without polling so CI
+# trigger the flows, print their links, and exit without polling so CI
 # isn't held open while tests run on Autosana.
 #
 # Validate up front (like web-browser above) instead of treating anything
@@ -1359,7 +1359,7 @@ fi
 # Exits 0, or 1 when Autosana did not start a requested test.
 exit_ok_unless_tests_not_started() {
   if [ "$NOT_STARTED_COUNT" -gt 0 ]; then
-    echo "❌ ERROR: The started tests did not cause a failure. This step fails because Autosana did not start $NOT_STARTED_COUNT requested test(s) or suite(s)."
+    echo "❌ ERROR: This step fails because Autosana did not start $NOT_STARTED_COUNT requested test(s) or suite(s)."
     exit 1
   fi
   exit 0
