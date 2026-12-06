@@ -122,6 +122,24 @@ outputs:
   batch-id:
     description: "ID of the triggered test batch. Available even when tests fail."
     value: ${{ steps.run.outputs.batch-id }}
+  status:
+    description: "Result of the run: passed, failed, error, or triggered (when wait is false). Empty when no tests were triggered."
+    value: ${{ steps.run.outputs.status }}
+  passed-count:
+    description: "Number of flows that passed. Empty unless wait is true and the run completed."
+    value: ${{ steps.run.outputs.passed-count }}
+  failed-count:
+    description: "Number of flows that failed. Empty unless wait is true and the run completed."
+    value: ${{ steps.run.outputs.failed-count }}
+  skipped-count:
+    description: "Number of flows that were skipped. Empty unless wait is true and the run completed."
+    value: ${{ steps.run.outputs.skipped-count }}
+  total-count:
+    description: "Number of flows counted by the API (excludes skipped flows). Empty unless wait is true and the run completed."
+    value: ${{ steps.run.outputs.total-count }}
+  results-path:
+    description: "Path to a JSON file with the final status response from the Autosana API. Empty unless wait is true and the run completed."
+    value: ${{ steps.run.outputs.results-path }}
 runs:
   using: "composite"
   steps:

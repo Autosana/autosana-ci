@@ -93,7 +93,7 @@ setup() {
     run bash "$ENTRYPOINT"
     assert_failure
     run cat "$GITHUB_OUTPUT"
-    assert_output "batch-id=batch-001"
+    assert_line "batch-id=batch-001"
 }
 
 @test "failed dispatch does not publish a batch output" {

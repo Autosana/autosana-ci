@@ -389,6 +389,28 @@ runs, and replaces an automation's own language. It works for web, Android,
 and iOS runs, on emulators, simulators and physical devices. Chrome extension
 uploads do not accept one.
 
+## Outputs
+
+| Output | Description |
+| --- | --- |
+| `batch-id` | ID of the triggered test batch. Available even when tests fail. |
+| `status` | `passed`, `failed`, `error`, or `triggered` (`wait: false`). Empty when no tests were triggered. |
+| `passed-count` | Flows that passed. |
+| `failed-count` | Flows that failed. |
+| `skipped-count` | Flows that were skipped. |
+| `total-count` | Flows the API counted, which excludes skipped flows. |
+| `results-path` | Path to a JSON file under `RUNNER_TEMP` with the final status response from the API. |
+
+The counts and `results-path` are empty unless `wait` is `true` and the run completed. The outputs are set even when the step fails, so use `if: always()` to read them. The results file can contain flow summaries, so treat it as sensitive and don't print it.
+
+```yaml
+- id: autosana
+  uses: autosana/autosana-ci@main
+  with: { api-key: "${{ secrets.AUTOSANA_KEY }}", platform: android, bundle-id: com.example.app, build-path: app.apk, labels: smoke }
+- if: always()
+  run: echo "${{ steps.autosana.outputs.status }}: ${{ steps.autosana.outputs.passed-count }}/${{ steps.autosana.outputs.total-count }} passed"
+```
+
 ## Example with optional inputs
 
 Instead of maintaining a long `flow-ids` list, label your suites and flows in
