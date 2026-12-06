@@ -234,7 +234,7 @@ OTHER_UUID="7a2b9c1d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
     _assert_refused_before_run "private_device_id must be a device ID"
     for value in 123 null; do
         export DEVICES="[{\"private_device_id\": $value}, {\"physical\": true}]"
-        _assert_refused_before_run "each device may only contain physical, model, os_version, match, private_device_id, and private_device_name"
+        _assert_refused_before_run "each device may only contain physical, model, os_version, match, private_device_id, private_device_name, bundle_id, app_id, and app_build_id"
     done
 }
 

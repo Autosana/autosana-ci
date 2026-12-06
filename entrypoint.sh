@@ -865,6 +865,7 @@ DEVICE_MODEL_IS_LATEST="false"
 OS_VERSION_IS_LATEST="false"
 DEVICES_PROVIDED="false"
 DEVICES_JSON="[]"
+DEVICE_APP_NEEDS_COMMIT_BUILD="false"
 if [ -n "$(echo "$DEVICES" | tr -d '[:space:]')" ]; then
   DEVICES_PROVIDED="true"
   if echo "$PLATFORM" | grep -qE '^(android|ios)$'; then
@@ -879,7 +880,7 @@ if [ -n "$(echo "$DEVICES" | tr -d '[:space:]')" ]; then
     # kcov-ignore-start
     if ! echo "$DEVICES_JSON" | jq -e '
       all(.[];
-        ((keys_unsorted - ["physical", "model", "os_version", "match", "private_device_id", "private_device_name"]) | length == 0)
+        ((keys_unsorted - ["physical", "model", "os_version", "match", "private_device_id", "private_device_name", "bundle_id", "app_id", "app_build_id"]) | length == 0)
         and ((has("physical") | not) or ((.physical | type) == "boolean"))
         and ((has("match") | not) or .match == null or (
           (.match | type) == "object"
@@ -890,10 +891,16 @@ if [ -n "$(echo "$DEVICES" | tr -d '[:space:]')" ]; then
         and ((has("os_version") | not) or .os_version == null or ((.os_version | type) == "string"))
         and ((has("private_device_id") | not) or ((.private_device_id | type) == "string"))
         and ((has("private_device_name") | not) or ((.private_device_name | type) == "string"))
+        and ((has("bundle_id") | not) or ((.bundle_id | type) == "string"))
+        and ((has("app_id") | not) or ((.app_id | type) == "string"))
+        and ((has("app_build_id") | not) or ((.app_build_id | type) == "string"))
       )
     ' >/dev/null; then
     # kcov-ignore-end
-      echo "❌ ERROR: each device may only contain physical, model, os_version, match, private_device_id, and private_device_name ({\"model\": ..., \"os_version\": ...} for match, each \"similar\" or \"exact\", lowercase) with valid values."
+      echo "❌ ERROR: each device may only contain physical, model, os_version, match, private_device_id, private_device_name, bundle_id, app_id, and app_build_id, with valid values."
+      echo "   Set physical to true or false."
+      echo "   Set match to {\"model\": ..., \"os_version\": ...}, each \"similar\" or \"exact\", lowercase."
+      echo "   Set every other field to a string."
       exit 1
     fi
     # kcov-ignore-start
@@ -901,6 +908,9 @@ if [ -n "$(echo "$DEVICES" | tr -d '[:space:]')" ]; then
       map(
         if has("private_device_id") then .private_device_id |= (gsub("^\\s+|\\s+$"; "") | ascii_downcase) else . end
         | if has("private_device_name") then .private_device_name |= gsub("^\\s+|\\s+$"; "") else . end
+        | if has("bundle_id") then .bundle_id |= gsub("^\\s+|\\s+$"; "") else . end
+        | if has("app_id") then .app_id |= gsub("^\\s+|\\s+$"; "") else . end
+        | if has("app_build_id") then .app_build_id |= (gsub("^\\s+|\\s+$"; "") | ascii_downcase) else . end
       )
     ')
     # kcov-ignore-end
@@ -976,6 +986,24 @@ if [ -n "$(echo "$DEVICES" | tr -d '[:space:]')" ]; then
         echo "   Set \"physical\": true on the other devices entry."
         exit 1
       fi
+    fi
+    if ! echo "$DEVICES_JSON" | jq -e 'all(.[]; all(.bundle_id, .app_id; . == null or length > 0))' >/dev/null; then
+      echo "❌ ERROR: a device's bundle_id and app_id must not be blank."
+      echo "   Remove the blank field from that devices entry, or fill in the value."
+      exit 1
+    fi
+    # kcov-ignore-start
+    if ! echo "$DEVICES_JSON" | jq -e '
+      all(.[] | select(has("app_build_id"));
+        .app_build_id | test("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"))
+    ' >/dev/null; then
+    # kcov-ignore-end
+      echo "❌ ERROR: app_build_id must be a build ID."
+      echo "   Find the build ID with the List App Builds API: GET /api/v1/apps/<app UUID>/builds."
+      exit 1
+    fi
+    if echo "$DEVICES_JSON" | jq -e 'any(.[]; (has("bundle_id") or has("app_id")) and (has("app_build_id") | not))' >/dev/null; then
+      DEVICE_APP_NEEDS_COMMIT_BUILD="true"
     fi
     if ! echo "$DEVICES_JSON" | jq -e '
       all(.[];
@@ -1263,6 +1291,9 @@ while true; do
   if [ "$attempt" -ge "$BUILD_WAIT_ATTEMPTS" ]; then
     echo "❌ ERROR: No build for commit $COMMIT_SHA after $((BUILD_WAIT_ATTEMPTS * BUILD_WAIT_INTERVAL / 60)) minutes."
     echo "   Upload one with build-path in this job or another job of this workflow."
+    if [ "$DEVICE_APP_NEEDS_COMMIT_BUILD" = "true" ]; then
+      echo "   A devices entry that names another app needs that app's build at this commit, or an app_build_id."
+    fi
     echo "   Response: $JSON_RESPONSE"
     exit 1
   fi
