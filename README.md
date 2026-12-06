@@ -296,7 +296,7 @@ With either `wait` value, the step fails when Autosana does not start a requeste
 
 ### Snoozed tests
 
-Tests with the `snoozed` label are skipped, unless the run names only that one test (a single `flow-ids` or `flow-keys` entry and no other selector). The action lists each skipped one as `SNOOZED` and does not count it as a failure. A run whose tests are all snoozed passes with `0 ran, all N snoozed`, unless Autosana did not start another requested test or suite ([Fire-and-forget runs](#fire-and-forget-runs)).
+Tests with the `snoozed` label are skipped, unless the run names only that one test (a single `flow-ids` or `flow-keys` entry and no other selector). The action lists each skipped one as `SNOOZED` and does not count it as a failure. A run whose tests are all snoozed passes with `0 ran, all N snoozed`. The step still fails when Autosana does not start another requested test or suite ([Fire-and-forget runs](#fire-and-forget-runs)).
 
 ### Run tests without uploading
 
