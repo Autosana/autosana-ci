@@ -77,7 +77,7 @@ Shared optional inputs:
 - `web-browser`: Web only. Playwright engine to run on — `chrome` (default, real Google Chrome with proprietary codecs and DRM), `chromium` (bundled Chromium engine, no codecs / DRM), `firefox`, `edge`, or `webkit` (Safari's engine). Aliases accepted: `msedge` → `edge`. Ignored for mobile.
 - `dependencies`: Web runs only. A JSON array overriding the web app's default Chrome extension loadout for upload-triggered automations and direct runs. Omit it to inherit defaults, pass `'[]'` to load no extensions, or provide extension app UUIDs and optional build pins such as `'["app-uuid",{"app_id":"app-uuid","app_build_id":"build-uuid"}]'`. Requires a flow, suite, folder, or label selector. Currently unsupported with `suite-keys` and `folder-paths`.
 - `max-concurrency`: A whole number from 1 to 1000. Of the tests the step starts, at most this many run concurrently, and the rest wait their turn, so a capped run takes longer. For this run it overrides each suite's saved limit, and it applies when any flow, suite, folder, or label selector triggers tests. Runs that an upload starts through an automation use the limit saved on that automation.
-- `wait`: Whether to wait for triggered flows to finish and gate the job on their result. Defaults to `true`. Set to `false` to trigger the flows, print their run links, and exit immediately without blocking CI (fire-and-forget). Applies when any flow, suite, folder, or label selector triggers tests. With either value, the step fails when Autosana does not start a requested test.
+- `wait`: Whether to wait for triggered flows to finish and gate the job on their result. Defaults to `true`. Set to `false` to trigger the flows, print their run links, and exit immediately without blocking CI (fire-and-forget). Applies when any flow, suite, folder, or label selector triggers tests. With either value, the step fails when Autosana does not start a requested test or suite. Snoozed tests do not count.
 - `enable-ios-keychain-access-group-remapping`: iOS `.ipa` only. Persist whether future IPA uploads should remap Team-ID-prefixed keychain access groups after cloud re-signing. Omit it to inherit the app's saved preference.
 - `physical-device`: Mobile runs only. Set to `true` to run on real hardware. Defaults to `false`.
 - `device-model`: Mobile runs only. Model from the Autosana device catalog, such as `Pixel 10 Pro`, or `latest`. Two-device flows use it for both devices.
@@ -292,11 +292,11 @@ By default, when you pass a flow, suite, or label selector, the action waits for
     wait: false
 ```
 
-With either `wait` value, the step fails when Autosana does not start a requested test. The log lists each reason.
+With either `wait` value, the step fails when Autosana does not start a requested test or suite. Snoozed tests do not count. The log lists each reason.
 
 ### Snoozed tests
 
-Tests with the `snoozed` label are skipped, unless the run names only that one test (a single `flow-ids` or `flow-keys` entry and no other selector). The action lists each skipped one as `SNOOZED` and does not count it as a failure. A run whose tests are all snoozed passes with `0 ran, all N snoozed`.
+Tests with the `snoozed` label are skipped, unless the run names only that one test (a single `flow-ids` or `flow-keys` entry and no other selector). The action lists each skipped one as `SNOOZED` and does not count it as a failure. A run whose tests are all snoozed passes with `0 ran, all N snoozed`, unless Autosana did not start another requested test or suite ([Fire-and-forget runs](#fire-and-forget-runs)).
 
 ### Run tests without uploading
 
