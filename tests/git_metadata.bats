@@ -51,6 +51,19 @@ setup() {
     assert_output --partial '"ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"'
 }
 
+@test "an uppercase commit-sha input sends a lowercase sha on upload and on the run request" {
+    export INPUT_COMMIT_SHA="ABCDEF0123456789ABCDEF0123456789ABCDEF01"
+    export FLOW_IDS="uuid-1"
+    export MOCK_CURL_CAPTURE_DIR="$BATS_TEST_TMPDIR/uppercase-sha"
+    export MOCK_POLL_RESPONSE_FILE="$PROJECT_ROOT/tests/fixtures/poll_all_passed.json"
+    run bash "$ENTRYPOINT"
+    assert_success
+    run jq -r '.commit_sha' "$MOCK_CURL_CAPTURE_DIR/CONFIRM_UPLOAD.json"
+    assert_output "abcdef0123456789abcdef0123456789abcdef01"
+    run jq -r '.ref' "$MOCK_CURL_CAPTURE_DIR/RUN_FLOWS.json"
+    assert_output "abcdef0123456789abcdef0123456789abcdef01"
+}
+
 @test "web run pins the registered build despite concurrent preview registrations" {
     export PLATFORM="web" APP_ID="preview" URL="https://preview.example.com" LABELS="smoke"
     export MOCK_CURL_BODY_UPLOAD_WEB='{"status":"success","build_id":"12345678-1234-1234-1234-123456789abc"}'

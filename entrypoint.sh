@@ -381,6 +381,7 @@ if has_test_selector; then
     echo "   Target commit: ${COMMIT_SHA:-not set}"
     exit 1
   fi
+  COMMIT_SHA=$(printf '%s' "$COMMIT_SHA" | tr 'A-F' 'a-f')
   if [ -z "$REPO_FULL_NAME" ]; then
     echo "❌ ERROR: Direct test runs require GITHUB_REPOSITORY."
     exit 1
@@ -1290,8 +1291,11 @@ while true; do
     break
   fi
   if [ "$attempt" -ge "$BUILD_WAIT_ATTEMPTS" ]; then
-    echo "❌ ERROR: No build for commit $COMMIT_SHA after $((BUILD_WAIT_ATTEMPTS * BUILD_WAIT_INTERVAL / 60)) minutes."
-    if [ -z "$BUILD_PATH" ]; then
+    BUILD_WAIT_MINUTES=$((BUILD_WAIT_ATTEMPTS * BUILD_WAIT_INTERVAL / 60))
+    if [ -n "$BUILD_PATH" ]; then
+      echo "❌ ERROR: After $BUILD_WAIT_MINUTES minutes, a devices entry's app still has no build at commit $COMMIT_SHA."
+    else
+      echo "❌ ERROR: No build for commit $COMMIT_SHA after $BUILD_WAIT_MINUTES minutes."
       echo "   Upload one with build-path in this job or another job of this workflow."
     fi
     if [ "$DEVICE_APP_NEEDS_COMMIT_BUILD" = "true" ]; then
@@ -1302,7 +1306,7 @@ while true; do
   fi
   WAIT_REASON=""
   if [ "$DEVICE_APP_NEEDS_COMMIT_BUILD" = "true" ]; then
-    WAIT_REASON=$(echo "$JSON_RESPONSE" | jq -r '.detail // empty' 2>/dev/null || true)
+    WAIT_REASON=$(echo "$JSON_RESPONSE" | jq -r '.detail | strings | gsub("[\\r\\n]+"; " ")' 2>/dev/null || true)
   fi
   if [ -n "$WAIT_REASON" ]; then
     printf '⏳ Waiting for a build at commit %s (attempt %s/%s): %s\n' "$COMMIT_SHA" "$attempt" "$BUILD_WAIT_ATTEMPTS" "$WAIT_REASON"

@@ -56,6 +56,7 @@ setup() {
 
     assert_failure
     assert_output --partial "No build for commit abcdef0123456789abcdef0123456789abcdef01"
+    assert_output --partial "Upload one with build-path in this job or another job of this workflow."
     [ "$(grep -cx RUN_FLOWS "$MOCK_CURL_CALL_LOG")" -eq 40 ]
 }
 
@@ -91,6 +92,41 @@ setup() {
     run bash "$ENTRYPOINT"
 
     assert_success
+    assert_output --partial "Waiting for the android build of com.example.app at commit abcdef0123456789abcdef0123456789abcdef01 (attempt 1/40)"
+}
+
+@test "no build-path prints a multi-line wait reason on one line" {
+    export MOCK_RUN_FLOWS_STATUS_SEQUENCE="404,200"
+    export MOCK_RUN_FLOWS_404_BODY='{"detail":"a\n::error::injected"}'
+    export DEVICES='[{"physical": false}, {"physical": false, "bundle_id": "com.example.rider"}]'
+
+    run bash "$ENTRYPOINT"
+
+    assert_success
+    assert_output --partial "(attempt 1/40): a ::error::injected"
+    refute_line --regexp '^::error::'
+}
+
+@test "no build-path falls back to the step's app when the wait reason is not a string" {
+    export MOCK_RUN_FLOWS_STATUS_SEQUENCE="404,200"
+    export MOCK_RUN_FLOWS_404_BODY='{"detail":{"code":"x","detail":"Device 2: no build"}}'
+    export DEVICES='[{"physical": false}, {"physical": false, "bundle_id": "com.example.rider"}]'
+
+    run bash "$ENTRYPOINT"
+
+    assert_success
+    assert_output --partial "Waiting for the android build of com.example.app at commit abcdef0123456789abcdef0123456789abcdef01 (attempt 1/40)"
+}
+
+@test "no build-path keeps waiting when the 404 body is not JSON" {
+    export MOCK_RUN_FLOWS_STATUS_SEQUENCE="404,200"
+    export MOCK_RUN_FLOWS_404_BODY='<html>'
+    export DEVICES='[{"physical": false}, {"physical": false, "bundle_id": "com.example.rider"}]'
+
+    run bash "$ENTRYPOINT"
+
+    assert_success
+    [ "$(grep -cx RUN_FLOWS "$MOCK_CURL_CALL_LOG")" -eq 2 ]
     assert_output --partial "Waiting for the android build of com.example.app at commit abcdef0123456789abcdef0123456789abcdef01 (attempt 1/40)"
 }
 
@@ -171,6 +207,8 @@ setup() {
 
     assert_failure
     [ "$(grep -cx RUN_FLOWS "$MOCK_CURL_CALL_LOG")" -eq 40 ]
+    assert_output --partial "After 10 minutes, a devices entry's app still has no build at commit abcdef0123456789abcdef0123456789abcdef01."
+    refute_output --partial "No build for commit"
     assert_output --partial "A devices entry that names another app needs that app's build at this commit, or an app_build_id."
     refute_output --partial "Upload one with build-path"
 }
