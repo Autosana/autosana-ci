@@ -364,6 +364,10 @@ else
   COMMIT_SHA="${GITHUB_SHA:-}"
   COMMIT_SOURCE="GITHUB_SHA fallback"
 fi
+# The backend lowercases a full-SHA ref, so uploads must store the same form.
+if [[ "$COMMIT_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
+  COMMIT_SHA=$(printf '%s' "$COMMIT_SHA" | tr 'A-F' 'a-f')
+fi
 BRANCH_NAME="${INPUT_BRANCH_NAME:-${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}}"
 REPO_FULL_NAME="${INPUT_REPO_FULL_NAME:-${GITHUB_REPOSITORY:-}}"
 
@@ -381,7 +385,6 @@ if has_test_selector; then
     echo "   Target commit: ${COMMIT_SHA:-not set}"
     exit 1
   fi
-  COMMIT_SHA=$(printf '%s' "$COMMIT_SHA" | tr 'A-F' 'a-f')
   if [ -z "$REPO_FULL_NAME" ]; then
     echo "❌ ERROR: Direct test runs require GITHUB_REPOSITORY."
     exit 1

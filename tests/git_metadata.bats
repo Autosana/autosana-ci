@@ -64,6 +64,24 @@ setup() {
     assert_output "abcdef0123456789abcdef0123456789abcdef01"
 }
 
+@test "an uppercase commit-sha input sends a lowercase sha on an upload-only step" {
+    export INPUT_COMMIT_SHA="ABCDEF0123456789ABCDEF0123456789ABCDEF01"
+    export MOCK_CURL_CAPTURE_DIR="$BATS_TEST_TMPDIR/uppercase-sha-upload-only"
+    run bash "$ENTRYPOINT"
+    assert_success
+    run jq -r '.commit_sha' "$MOCK_CURL_CAPTURE_DIR/CONFIRM_UPLOAD.json"
+    assert_output "abcdef0123456789abcdef0123456789abcdef01"
+}
+
+@test "a commit-sha input that is not a full sha is sent as given" {
+    export INPUT_COMMIT_SHA="ABCDEF0"
+    export MOCK_CURL_CAPTURE_DIR="$BATS_TEST_TMPDIR/short-sha-upload-only"
+    run bash "$ENTRYPOINT"
+    assert_success
+    run jq -r '.commit_sha' "$MOCK_CURL_CAPTURE_DIR/CONFIRM_UPLOAD.json"
+    assert_output "ABCDEF0"
+}
+
 @test "web run pins the registered build despite concurrent preview registrations" {
     export PLATFORM="web" APP_ID="preview" URL="https://preview.example.com" LABELS="smoke"
     export MOCK_CURL_BODY_UPLOAD_WEB='{"status":"success","build_id":"12345678-1234-1234-1234-123456789abc"}'
