@@ -1,6 +1,27 @@
 #!/bin/bash
 set -e
 
+# Printed server text must not issue GitHub runner commands. Only the secret token restarts them.
+RUNNER_COMMANDS_TOKEN=""
+stop_runner_commands() {
+  [ "${GITHUB_ACTIONS:-}" = "true" ] || return 0
+  RUNNER_COMMANDS_TOKEN="autosana-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+  echo "::stop-commands::$RUNNER_COMMANDS_TOKEN"
+}
+restart_runner_commands() {
+  [ -n "$RUNNER_COMMANDS_TOKEN" ] || return 0
+  echo "::$RUNNER_COMMANDS_TOKEN::"
+  RUNNER_COMMANDS_TOKEN=""
+}
+# Issue one runner command of the action's own, such as "::warning::...".
+runner_command() {
+  restart_runner_commands
+  echo "$1"
+  stop_runner_commands
+}
+trap restart_runner_commands EXIT
+stop_runner_commands
+
 echo "🚀 ========================================"
 echo "🚀 Autosana CI Upload Script Starting"
 echo "🚀 ========================================"
@@ -499,7 +520,7 @@ if [ "$PLATFORM" = "web" ]; then
 
   REGISTERED_WEB_BUILD_ID=$(echo "$JSON_RESPONSE" | jq -r '.build_id // empty')
   if [ -z "$REGISTERED_WEB_BUILD_ID" ]; then
-    echo "::warning::Registration did not return build_id; tests will use the app default build."
+    runner_command "::warning::Registration did not return build_id; tests will use the app default build."
   else
     echo "Tests pinned to registered web build: $REGISTERED_WEB_BUILD_ID"
   fi
@@ -1355,7 +1376,7 @@ fi
 # Polling configuration
 POLL_INTERVAL=15
 PRINTED_IDS_FILE=$(mktemp)
-trap "rm -f $PRINTED_IDS_FILE" EXIT
+trap 'rm -f "$PRINTED_IDS_FILE"; restart_runner_commands' EXIT
 
 # Initial poll to show all flow links upfront
 sleep 2
@@ -1463,6 +1484,10 @@ while true; do
       REVIEW_SUMMARY=$(echo "$flow" | jq -r '.summary // empty')
       if [ -n "$REVIEW_SUMMARY" ]; then
         echo "      $REVIEW_SUMMARY"
+      elif [ "$FLOW_STATUS" = "skipped" ]; then
+        # Why the run never started, such as a full device limit or too few unmetered slots.
+        SKIP_REASON=$(echo "$flow" | jq -r '(.error_message | if type == "string" then . else "" end) | gsub("\r"; "\n") | split("\n")[0] // ""')
+        [ -z "$SKIP_REASON" ] || echo "      $SKIP_REASON"
       fi
     done
   done
