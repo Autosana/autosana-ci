@@ -93,3 +93,16 @@ _token() {
     assert_output --partial "SKIPPED"
     refute_line --regexp '^ +$'
 }
+
+@test "a skip reason that is not text does not end the run early" {
+    poll="$BATS_TEST_TMPDIR/poll.json"
+    jq '.run_groups[0].runs[0].error_message = {"code": 7} | .run_groups[0].runs[1].error_message = 42' \
+        "$PROJECT_ROOT/tests/fixtures/poll_all_skipped.json" > "$poll"
+    export MOCK_POLL_RESPONSE_FILE="$poll"
+
+    run bash "$ENTRYPOINT"
+
+    assert_failure
+    assert_output --partial "Checkout Flow"
+    assert_output --partial "2 flow(s) were skipped without a passing retry"
+}
