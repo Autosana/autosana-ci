@@ -749,6 +749,56 @@ setup() {
     assert_output --partial "Failed to retrieve batch ID"
 }
 
+@test "run-flows 200 with two errors prints both" {
+    export FLOW_IDS="uuid-1"
+    export MOCK_CURL_BODY_RUN_FLOWS='{"batch_id":"batch-001","flow_run_count":1,"errors":["Your company has no mobile virtual slots. Send limit_to_unmetered_slots false to pay for device time.",{"message":"Second refusal."}]}'
+    run bash "$ENTRYPOINT"
+    assert_success
+    assert_line "⚠️  Your company has no mobile virtual slots. Send limit_to_unmetered_slots false to pay for device time."
+    assert_line "⚠️  Second refusal."
+}
+
+@test "run-flows 200 without errors prints nothing new" {
+    export FLOW_IDS="uuid-1"
+    for body in '{"batch_id":"batch-001","flow_run_count":2}' '{"batch_id":"batch-001","flow_run_count":2,"errors":[]}'; do
+        export MOCK_CURL_BODY_RUN_FLOWS="$body"
+        run bash "$ENTRYPOINT"
+        assert_success
+        refute_output --partial "⚠️"
+    done
+}
+
+@test "run-flows error with a newline and a workflow command prints one line" {
+    export FLOW_IDS="uuid-1"
+    export MOCK_CURL_BODY_RUN_FLOWS='{"batch_id":"batch-001","flow_run_count":1,"errors":["Refused.\n::error::injected","Also refused.\r::warning::injected"]}'
+    run bash "$ENTRYPOINT"
+    assert_success
+    assert_line "⚠️  Refused."
+    assert_line "⚠️  Also refused."
+    refute_output --partial "injected"
+    refute_line --regexp '^::'
+}
+
+@test "run-flows error with an old-style runner command prints no ##[" {
+    export FLOW_IDS="uuid-1"
+    export MOCK_CURL_BODY_RUN_FLOWS='{"batch_id":"batch-001","flow_run_count":1,"errors":["##[add-mask]secret"]}'
+    run bash "$ENTRYPOINT"
+    assert_success
+    assert_line "⚠️  # #[add-mask]secret"
+    refute_output --partial "##["
+}
+
+@test "wait=false prints the run-flows errors before exiting" {
+    export FLOW_IDS="uuid-1"
+    export WAIT="false"
+    export MOCK_CURL_BODY_RUN_FLOWS='{"batch_id":"batch-001","flow_run_count":1,"errors":["First refusal.","Second refusal."]}'
+    run bash "$ENTRYPOINT"
+    assert_success
+    assert_line "⚠️  First refusal."
+    assert_line "⚠️  Second refusal."
+    assert_output --partial "Not waiting for results"
+}
+
 # --- Flow results ---
 
 @test "all flows pass exits 0" {
