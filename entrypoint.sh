@@ -1307,12 +1307,9 @@ while true; do
     echo "   Response: $JSON_RESPONSE"
     exit 1
   fi
-  WAIT_REASON=""
   if [ "$DEVICE_APP_NEEDS_COMMIT_BUILD" = "true" ]; then
     WAIT_REASON=$(echo "$JSON_RESPONSE" | jq -r '.detail | strings | gsub("[\\r\\n]+"; " ")' 2>/dev/null || true)
-  fi
-  if [ -n "$WAIT_REASON" ]; then
-    printf '⏳ Waiting for a build at commit %s (attempt %s/%s): %s\n' "$COMMIT_SHA" "$attempt" "$BUILD_WAIT_ATTEMPTS" "$WAIT_REASON"
+    printf '⏳ Waiting for a build at commit %s (attempt %s/%s)%s\n' "$COMMIT_SHA" "$attempt" "$BUILD_WAIT_ATTEMPTS" "${WAIT_REASON:+: $WAIT_REASON}"
   else
     echo "⏳ Waiting for the $PLATFORM build of $BUNDLE_ID at commit $COMMIT_SHA (attempt $attempt/$BUILD_WAIT_ATTEMPTS)..."
   fi
