@@ -1,6 +1,27 @@
 #!/bin/bash
 set -e
 
+# Printed server text must not issue GitHub runner commands. Only the secret token restarts them.
+RUNNER_COMMANDS_TOKEN=""
+stop_runner_commands() {
+  [ "${GITHUB_ACTIONS:-}" = "true" ] || return 0
+  RUNNER_COMMANDS_TOKEN="autosana-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+  echo "::stop-commands::$RUNNER_COMMANDS_TOKEN"
+}
+restart_runner_commands() {
+  [ -n "$RUNNER_COMMANDS_TOKEN" ] || return 0
+  echo "::$RUNNER_COMMANDS_TOKEN::"
+  RUNNER_COMMANDS_TOKEN=""
+}
+# Issue one runner command of the action's own, such as "::warning::...".
+runner_command() {
+  restart_runner_commands
+  echo "$1"
+  stop_runner_commands
+}
+trap restart_runner_commands EXIT
+stop_runner_commands
+
 echo "🚀 ========================================"
 echo "🚀 Autosana CI Upload Script Starting"
 echo "🚀 ========================================"
@@ -32,6 +53,18 @@ has_test_selector() {
   [ -n "$SUITE_IDS" ] || [ -n "$FLOW_IDS" ] || [ -n "$LABELS" ] || [ -n "$FOLDER_IDS" ] \
     || [ -n "$SUITE_KEYS" ] || [ -n "$FLOW_KEYS" ] || [ -n "$FOLDER_PATHS" ]
 }
+
+# True when a run response refuses runs for lack of unmetered slots or names the API field.
+is_slot_refusal() {
+  # kcov-ignore-start
+  jq -e 'def names_field: tostring | contains("limit_to_unmetered_slots");
+    (if (.detail | type) == "object"
+      then .detail.code == "UNMETERED_SLOTS_EXCEEDED" or (.detail.detail | names_field)
+      else ((.detail // "") | names_field) end)
+    or any(.errors[]?; (if type == "object" then .message else . end) | names_field)' >/dev/null 2>&1 <<< "$1"
+  # kcov-ignore-end
+}
+SLOT_REFUSAL_HINT="   Set limit-to-unmetered-slots: false on this step to pay for device time."
 
 KEY_SELECTOR_MODE=false
 if [ -n "$FLOW_KEYS" ] || [ -n "$SUITE_KEYS" ] || [ -n "$FOLDER_PATHS" ]; then
@@ -351,7 +384,25 @@ if [ -n "$PRIORITY_VALUE" ]; then
   PRIORITY_JSON="$PRIORITY_VALUE"
   if ! has_test_selector; then
     echo "⚠️  The action ignores 'priority' because this step selects no flow, suite, folder, or label."
-    echo "   Runs that the upload starts use the priority saved on each automation."
+    echo "   Runs that the upload starts get the default priority."
+  fi
+fi
+
+# true: the tests this step starts use only unmetered slots. false: they may pay for device time.
+LIMIT_TO_UNMETERED_SLOTS_JSON="null"
+LIMIT_TO_UNMETERED_SLOTS_VALUE=$(printf '%s' "${LIMIT_TO_UNMETERED_SLOTS:-}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | tr '[:upper:]' '[:lower:]')
+if [ -n "$LIMIT_TO_UNMETERED_SLOTS_VALUE" ]; then
+  case "$LIMIT_TO_UNMETERED_SLOTS_VALUE" in
+    true|false) LIMIT_TO_UNMETERED_SLOTS_JSON="$LIMIT_TO_UNMETERED_SLOTS_VALUE" ;;
+    *)
+      echo "❌ ERROR: 'limit-to-unmetered-slots' must be true or false."
+      echo "   Provided: '$LIMIT_TO_UNMETERED_SLOTS'"
+      exit 1
+      ;;
+  esac
+  if ! has_test_selector; then
+    echo "⚠️  The action ignores 'limit-to-unmetered-slots' because this step selects no flow, suite, folder, or label."
+    echo "   Runs that the upload starts follow your company's setting."
   fi
 fi
 
@@ -485,7 +536,7 @@ if [ "$PLATFORM" = "web" ]; then
 
   REGISTERED_WEB_BUILD_ID=$(echo "$JSON_RESPONSE" | jq -r '.build_id // empty')
   if [ -z "$REGISTERED_WEB_BUILD_ID" ]; then
-    echo "::warning::Registration did not return build_id; tests will use the app default build."
+    runner_command "::warning::Registration did not return build_id; tests will use the app default build."
   else
     echo "Tests pinned to registered web build: $REGISTERED_WEB_BUILD_ID"
   fi
@@ -1131,11 +1182,11 @@ fi
 if [ "$PLATFORM" = "web" ] && [ -n "$WEB_BROWSER" ]; then
   WEB_BROWSER_LOWER=$(echo "$WEB_BROWSER" | tr '[:upper:]' '[:lower:]' | tr -d ' ')
   case "$WEB_BROWSER_LOWER" in
-    chrome|chromium|firefox|edge|msedge)
+    chrome|chromium|firefox|edge|msedge|webkit)
       ;;
     *)
       echo "❌ ERROR: Unsupported 'web-browser' value: '$WEB_BROWSER'"
-      echo "   Allowed: chrome (default), chromium, firefox, edge"
+      echo "   Allowed: chrome (default), chromium, firefox, edge, webkit"
       echo "   Aliases: msedge -> edge"
       exit 1
       ;;
@@ -1170,6 +1221,7 @@ if [ "$PLATFORM" = "web" ]; then
     --argjson dependencies "$DEPENDENCIES_JSON" \
     --argjson max_tests_at_once "$MAX_CONCURRENCY_JSON" \
     --argjson priority "$PRIORITY_JSON" \
+    --argjson limit_to_unmetered_slots "$LIMIT_TO_UNMETERED_SLOTS_JSON" \
     '{app_id: $app_id, repo_full_name: $repo_full_name, ref: $ref}
      + (if $app_build_id != "" then {app_build_id: $app_build_id} else {} end)
      + (if $key_selector_mode == "true"
@@ -1184,7 +1236,8 @@ if [ "$PLATFORM" = "web" ]; then
      + (if $location != "" then {location: $location} else {} end)
      + (if $locale != "" then {locale: $locale} else {} end)
      + (if $max_tests_at_once != null then {max_tests_at_once: $max_tests_at_once} else {} end)
-     + (if $priority != null then {priority: $priority} else {} end)')
+     + (if $priority != null then {priority: $priority} else {} end)
+     + (if $limit_to_unmetered_slots != null then {limit_to_unmetered_slots: $limit_to_unmetered_slots} else {} end)')
   # kcov-ignore-end
 else
   # kcov-ignore-start
@@ -1216,6 +1269,7 @@ else
     --argjson folder_paths "$FOLDER_PATHS_JSON" \
     --argjson max_tests_at_once "$MAX_CONCURRENCY_JSON" \
     --argjson priority "$PRIORITY_JSON" \
+    --argjson limit_to_unmetered_slots "$LIMIT_TO_UNMETERED_SLOTS_JSON" \
     '{bundle_id: $bundle_id, platform: $platform, repo_full_name: $repo_full_name, ref: $ref}
      + (if $app_id != "" then {app_id: $app_id} else {} end)
      + (if $key_selector_mode == "true"
@@ -1241,7 +1295,8 @@ else
      + (if $location != "" then {location: $location} else {} end)
      + (if $locale != "" then {locale: $locale} else {} end)
      + (if $max_tests_at_once != null then {max_tests_at_once: $max_tests_at_once} else {} end)
-     + (if $priority != null then {priority: $priority} else {} end)')
+     + (if $priority != null then {priority: $priority} else {} end)
+     + (if $limit_to_unmetered_slots != null then {limit_to_unmetered_slots: $limit_to_unmetered_slots} else {} end)')
   # kcov-ignore-end
 fi
 
@@ -1295,6 +1350,9 @@ rm -f "$RUN_HEADERS_FILE"
 if [ "$HTTP_STATUS" != "200" ]; then
   echo "❌ ERROR: Failed to trigger flows (HTTP $HTTP_STATUS)"
   echo "   Response: $JSON_RESPONSE"
+  if is_slot_refusal "$JSON_RESPONSE"; then
+    echo "$SLOT_REFUSAL_HINT"
+  fi
   exit 1
 fi
 
@@ -1320,6 +1378,14 @@ else
   echo "✅ Triggered $FLOW_RUN_COUNT flow(s)"
 fi
 echo "   Batch ID: $BATCH_ID"
+
+# First line of each server error; the ⚠️ prefix and the ##[ rewrite stop runner commands.
+echo "$JSON_RESPONSE" | jq -r '.errors[]? | (if type == "string" then . elif type == "object" and (.message | type) == "string" then .message else tojson end) | gsub("\r"; "\n") | (split("\n")[0] // "") | gsub("##\\["; "# #[") | select(length > 0)' 2>/dev/null | while IFS= read -r refusal; do
+  echo "⚠️  $refusal"
+done
+if is_slot_refusal "$JSON_RESPONSE"; then
+  echo "$SLOT_REFUSAL_HINT"
+fi
 echo ""
 
 # Publish before polling so failed or interrupted tests still expose their batch.
@@ -1330,7 +1396,7 @@ fi
 # Polling configuration
 POLL_INTERVAL=15
 PRINTED_IDS_FILE=$(mktemp)
-trap "rm -f $PRINTED_IDS_FILE" EXIT
+trap 'rm -f "$PRINTED_IDS_FILE"; restart_runner_commands' EXIT
 
 # Initial poll to show all flow links upfront
 sleep 2
@@ -1382,6 +1448,7 @@ fi
 echo "⏳ Waiting for results..."
 echo ""
 
+SLOT_WAIT_SHOWN=false
 while true; do
   # kcov-ignore-start
   STATUS_RESPONSE=$(curl -s -X GET "$API_BASE_URL/api/v1/runs/status?batch_id=$BATCH_ID" \
@@ -1437,9 +1504,21 @@ while true; do
       REVIEW_SUMMARY=$(echo "$flow" | jq -r '.summary // empty')
       if [ -n "$REVIEW_SUMMARY" ]; then
         echo "      $REVIEW_SUMMARY"
+      elif [ "$FLOW_STATUS" = "skipped" ]; then
+        # Why the run never started, such as a full device limit or too few unmetered slots.
+        SKIP_REASON=$(echo "$flow" | jq -r '(.error_message | if type == "string" then . else "" end) | gsub("\r"; "\n") | split("\n")[0] // ""')
+        [ -z "$SKIP_REASON" ] || echo "      $SKIP_REASON"
       fi
     done
   done
+
+  # Say so when runs start waiting for a slot, and again only after a poll without the wait.
+  if echo "$STATUS_RESPONSE" | jq -e 'any(.run_groups[]?; .waiting_for? == "unmetered_slot")' >/dev/null 2>&1; then
+    [ "$SLOT_WAIT_SHOWN" = "true" ] || echo "⏳ Waiting for a free unmetered slot."
+    SLOT_WAIT_SHOWN=true
+  else
+    SLOT_WAIT_SHOWN=false
+  fi
 
   IS_COMPLETE=$(echo "$STATUS_RESPONSE" | jq -r '.is_complete')
   if [ "$IS_COMPLETE" = "true" ]; then

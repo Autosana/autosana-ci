@@ -39,6 +39,7 @@ _common_setup() {
     export PRIVATE_DEVICE=""
     export MAX_CONCURRENCY=""
     export PRIORITY=""
+    export LIMIT_TO_UNMETERED_SLOTS=""
     # Default to the blocking (wait) behavior so existing tests assert on the
     # full poll + summary path. No-wait tests override this explicitly.
     export WAIT="true"
@@ -53,6 +54,7 @@ _common_setup() {
     export INPUT_COMMIT_SHA="" INPUT_BRANCH_NAME="" INPUT_REPO_FULL_NAME=""
 
     # GitHub env vars (mocked)
+    export GITHUB_ACTIONS=""
     export GITHUB_EVENT_NAME="push"
     export GITHUB_EVENT_PATH="$PROJECT_ROOT/tests/fixtures/github_event_push.json"
     export GITHUB_SHA="abc123def456"

@@ -106,7 +106,7 @@ inputs:
     description: "Comma-separated label names to run (e.g., 'smoke,regression'). Runs the union of all suites and flows carrying any of these labels. Combine with suite-ids/flow-ids to add to the selection. Not supported for Chrome extension uploads; trigger extension tests from a separate web Action step."
     required: false
   web-browser:
-    description: "[Web] Playwright engine to run on: chrome (default, real Google Chrome with proprietary codecs / DRM), chromium (bundled engine, no codecs / DRM), firefox, or edge. Ignored for mobile platforms. Aliases accepted: msedge -> edge."
+    description: "[Web] Playwright engine to run on: chrome (default, real Google Chrome with proprietary codecs / DRM), chromium (bundled engine, no codecs / DRM), firefox, edge, or webkit (Safari's engine). Ignored for mobile platforms. Aliases accepted: msedge -> edge."
     required: false
   dependencies:
     description: "[Web runs only] JSON array overriding the app's default extension loadout for this run. Omit to inherit defaults; use [] for none; entries may be app UUID strings or {\"app_id\":\"...\",\"app_build_id\":\"...\"} pins. Not supported with suite-keys, folder-paths, mobile, or Chrome extension uploads."
@@ -116,6 +116,8 @@ inputs:
     required: false
   priority:
     description: "Whole number from 1 to 100 (default 50). Higher priority starts first when tests wait. Needs a flow, suite, folder, or label selector."
+  limit-to-unmetered-slots:
+    description: "true or false. true: the tests this step starts use only your company's unmetered slots and pay no device time. They wait when no slot is free. false: the tests may pay for device time. Omitted: your company's setting applies. Applies when an ID, key, folder, or label selector triggers tests. Runs that an upload starts through an automation follow your company's setting."
     required: false
   wait:
     description: "Wait for triggered flows to finish and gate the job on their result (default: true). Set to 'false' to trigger the flows, print their run links, and exit immediately without blocking CI. Applies when an ID, key, folder, or label selector triggers tests."
@@ -174,4 +176,5 @@ runs:
         DEPENDENCIES: ${{ inputs.dependencies }}
         MAX_CONCURRENCY: ${{ inputs.max-concurrency }}
         PRIORITY: ${{ inputs.priority }}
+        LIMIT_TO_UNMETERED_SLOTS: ${{ inputs.limit-to-unmetered-slots }}
         WAIT: ${{ inputs.wait }}
