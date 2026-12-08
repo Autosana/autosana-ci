@@ -1,6 +1,27 @@
 #!/bin/bash
 set -e
 
+# Printed server text must not issue GitHub runner commands. Only the secret token restarts them.
+RUNNER_COMMANDS_TOKEN=""
+stop_runner_commands() {
+  [ "${GITHUB_ACTIONS:-}" = "true" ] || return 0
+  RUNNER_COMMANDS_TOKEN="autosana-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+  echo "::stop-commands::$RUNNER_COMMANDS_TOKEN"
+}
+restart_runner_commands() {
+  [ -n "$RUNNER_COMMANDS_TOKEN" ] || return 0
+  echo "::$RUNNER_COMMANDS_TOKEN::"
+  RUNNER_COMMANDS_TOKEN=""
+}
+# Issue one runner command of the action's own, such as "::warning::...".
+runner_command() {
+  restart_runner_commands
+  echo "$1"
+  stop_runner_commands
+}
+trap restart_runner_commands EXIT
+stop_runner_commands
+
 echo "🚀 ========================================"
 echo "🚀 Autosana CI Upload Script Starting"
 echo "🚀 ========================================"
@@ -32,6 +53,18 @@ has_test_selector() {
   [ -n "$SUITE_IDS" ] || [ -n "$FLOW_IDS" ] || [ -n "$LABELS" ] || [ -n "$FOLDER_IDS" ] \
     || [ -n "$SUITE_KEYS" ] || [ -n "$FLOW_KEYS" ] || [ -n "$FOLDER_PATHS" ]
 }
+
+# True when a run response refuses runs for lack of unmetered slots or names the API field.
+is_slot_refusal() {
+  # kcov-ignore-start
+  jq -e 'def names_field: tostring | contains("limit_to_unmetered_slots");
+    (if (.detail | type) == "object"
+      then .detail.code == "UNMETERED_SLOTS_EXCEEDED" or (.detail.detail | names_field)
+      else ((.detail // "") | names_field) end)
+    or any(.errors[]?; (if type == "object" then .message else . end) | names_field)' >/dev/null 2>&1 <<< "$1"
+  # kcov-ignore-end
+}
+SLOT_REFUSAL_HINT="   Set limit-to-unmetered-slots: false on this step to pay for device time."
 
 KEY_SELECTOR_MODE=false
 if [ -n "$FLOW_KEYS" ] || [ -n "$SUITE_KEYS" ] || [ -n "$FOLDER_PATHS" ]; then
@@ -323,6 +356,42 @@ if [ -n "${PRIVATE_DEVICE:-}" ]; then
   fi
 fi
 
+# Device image: an Android emulator or a web browser the workspace saved, by name.
+# The backend checks that it exists and is the kind the app runs on.
+DEVICE_IMAGE_NAME=$(printf '%s' "${DEVICE_IMAGE:-}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+if [ -n "${DEVICE_IMAGE:-}" ]; then
+  if [ "$PLATFORM" != "android" ] && [ "$PLATFORM" != "web" ]; then
+    echo "❌ ERROR: 'device-image' is supported only for Android and web runs."
+    echo "   Device images are Android emulators and web browsers. Remove it from this '$PLATFORM' step."
+    exit 1
+  fi
+  if [ -z "$DEVICE_IMAGE_NAME" ]; then
+    echo "❌ ERROR: 'device-image' is blank."
+    echo "   Set it to a device image name, or remove it from this step."
+    exit 1
+  fi
+  if [ "$(printf '%s' "${PHYSICAL_DEVICE:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" = "true" ]; then
+    echo "❌ ERROR: 'device-image' cannot be combined with 'physical-device: true'."
+    echo "   A device image is never a real device. Remove 'physical-device' from this step."
+    exit 1
+  fi
+  if [ "$PLATFORM" = "web" ] && [ -n "$WEB_BROWSER" ]; then
+    echo "❌ ERROR: 'device-image' cannot be combined with 'web-browser'."
+    echo "   A browser image runs in the browser it was saved from. Remove 'web-browser' from this step."
+    exit 1
+  fi
+  for device_input in "private-device:${PRIVATE_DEVICE:-}" "devices:$DEVICES" "device-model:$DEVICE_MODEL" "os-version:$OS_VERSION" "model-match:${MODEL_MATCH:-}" "os-version-match:${OS_VERSION_MATCH:-}"; do
+    if [ -n "$(printf '%s' "${device_input#*:}" | tr -d '[:space:]')" ]; then
+      echo "❌ ERROR: 'device-image' cannot be combined with '${device_input%%:*}'."
+      echo "   A device image already says which device to use. Remove '${device_input%%:*}' from this step."
+      exit 1
+    fi
+  done
+  if ! has_test_selector; then
+    echo "⚠️  'device-image' applies only when tests are selected; ignoring it because no flow, suite, folder, or label is selected."
+  fi
+fi
+
 # Of the tests this step starts, at most MAX_CONCURRENCY run concurrently.
 MAX_CONCURRENCY_JSON="null"
 MAX_CONCURRENCY_VALUE=$(printf '%s' "${MAX_CONCURRENCY:-}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
@@ -336,6 +405,40 @@ if [ -n "$MAX_CONCURRENCY_VALUE" ]; then
   if ! has_test_selector; then
     echo "⚠️  The action ignores 'max-concurrency' because this step selects no flow, suite, folder, or label."
     echo "   Runs that the upload starts use the limit saved on each automation."
+  fi
+fi
+
+# Pending runs of a workspace start highest priority first, then oldest first.
+PRIORITY_JSON="null"
+PRIORITY_VALUE=$(printf '%s' "${PRIORITY:-}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+if [ -n "$PRIORITY_VALUE" ]; then
+  if [[ ! "$PRIORITY_VALUE" =~ ^([1-9][0-9]?|100)$ ]]; then
+    echo "❌ ERROR: 'priority' must be a whole number from 1 to 100."
+    echo "   Provided: '$PRIORITY'"
+    exit 1
+  fi
+  PRIORITY_JSON="$PRIORITY_VALUE"
+  if ! has_test_selector; then
+    echo "⚠️  The action ignores 'priority' because this step selects no flow, suite, folder, or label."
+    echo "   Runs that the upload starts get the default priority."
+  fi
+fi
+
+# true: the tests this step starts use only unmetered slots. false: they may pay for device time.
+LIMIT_TO_UNMETERED_SLOTS_JSON="null"
+LIMIT_TO_UNMETERED_SLOTS_VALUE=$(printf '%s' "${LIMIT_TO_UNMETERED_SLOTS:-}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | tr '[:upper:]' '[:lower:]')
+if [ -n "$LIMIT_TO_UNMETERED_SLOTS_VALUE" ]; then
+  case "$LIMIT_TO_UNMETERED_SLOTS_VALUE" in
+    true|false) LIMIT_TO_UNMETERED_SLOTS_JSON="$LIMIT_TO_UNMETERED_SLOTS_VALUE" ;;
+    *)
+      echo "❌ ERROR: 'limit-to-unmetered-slots' must be true or false."
+      echo "   Provided: '$LIMIT_TO_UNMETERED_SLOTS'"
+      exit 1
+      ;;
+  esac
+  if ! has_test_selector; then
+    echo "⚠️  The action ignores 'limit-to-unmetered-slots' because this step selects no flow, suite, folder, or label."
+    echo "   Runs that the upload starts follow your company's setting."
   fi
 fi
 
@@ -469,7 +572,7 @@ if [ "$PLATFORM" = "web" ]; then
 
   REGISTERED_WEB_BUILD_ID=$(echo "$JSON_RESPONSE" | jq -r '.build_id // empty')
   if [ -z "$REGISTERED_WEB_BUILD_ID" ]; then
-    echo "::warning::Registration did not return build_id; tests will use the app default build."
+    runner_command "::warning::Registration did not return build_id; tests will use the app default build."
   else
     echo "Tests pinned to registered web build: $REGISTERED_WEB_BUILD_ID"
   fi
@@ -1129,7 +1232,8 @@ fi
 # Build the run-flows payload based on platform.
 # `web_browser` is only meaningful for web; we omit it for mobile so the
 # backend doesn't reject it as an extra field. Empty/unset WEB_BROWSER is
-# also omitted, letting the backend default kick in (chrome).
+# also omitted, letting the backend default kick in (chrome). A browser image
+# sets the browser itself, so a run on one never sends `web_browser`.
 if [ "$PLATFORM" = "web" ]; then
   # kcov-ignore-start
   RUN_PAYLOAD=$(jq -n \
@@ -1138,6 +1242,7 @@ if [ "$PLATFORM" = "web" ]; then
     --arg environment "$ENVIRONMENT" \
     --arg variables "$VARIABLES" \
     --arg web_browser "$WEB_BROWSER" \
+    --arg device_image "$DEVICE_IMAGE_NAME" \
     --arg location "$LOCATION_CODE" \
     --arg locale "$LOCALE_CODE" \
     --arg dependencies_provided "$DEPENDENCIES_PROVIDED" \
@@ -1153,6 +1258,8 @@ if [ "$PLATFORM" = "web" ]; then
     --argjson folder_paths "$FOLDER_PATHS_JSON" \
     --argjson dependencies "$DEPENDENCIES_JSON" \
     --argjson max_tests_at_once "$MAX_CONCURRENCY_JSON" \
+    --argjson priority "$PRIORITY_JSON" \
+    --argjson limit_to_unmetered_slots "$LIMIT_TO_UNMETERED_SLOTS_JSON" \
     '{app_id: $app_id, repo_full_name: $repo_full_name, ref: $ref}
      + (if $app_build_id != "" then {app_build_id: $app_build_id} else {} end)
      + (if $key_selector_mode == "true"
@@ -1162,11 +1269,17 @@ if [ "$PLATFORM" = "web" ]; then
           + (if $folder_ids != [] then {folder_ids: $folder_ids} else {} end) end)
      + (if $environment != "" then {environment: $environment} else {} end)
      + (if $variables != "" then {variables: $variables} else {} end)
-     + (if $web_browser != "" then {web_browser: $web_browser} else {} end)
+     + (if $device_image != ""
+        then {device: {image: $device_image}}
+        elif $web_browser != ""
+        then {web_browser: $web_browser}
+        else {} end)
      + (if $dependencies_provided == "true" then {dependencies: $dependencies} else {} end)
      + (if $location != "" then {location: $location} else {} end)
      + (if $locale != "" then {locale: $locale} else {} end)
-     + (if $max_tests_at_once != null then {max_tests_at_once: $max_tests_at_once} else {} end)')
+     + (if $max_tests_at_once != null then {max_tests_at_once: $max_tests_at_once} else {} end)
+     + (if $priority != null then {priority: $priority} else {} end)
+     + (if $limit_to_unmetered_slots != null then {limit_to_unmetered_slots: $limit_to_unmetered_slots} else {} end)')
   # kcov-ignore-end
 else
   # kcov-ignore-start
@@ -1183,6 +1296,7 @@ else
     --arg os_version_match "$OS_VERSION_MATCH_LOWER" \
     --arg devices_provided "$DEVICES_PROVIDED" \
     --argjson private_device "$PRIVATE_DEVICE_JSON" \
+    --arg device_image "$DEVICE_IMAGE_NAME" \
     --arg location "$LOCATION_CODE" \
     --arg locale "$LOCALE_CODE" \
     --arg key_selector_mode "$KEY_SELECTOR_MODE" \
@@ -1197,6 +1311,8 @@ else
     --argjson folder_ids "$FOLDER_IDS_JSON" \
     --argjson folder_paths "$FOLDER_PATHS_JSON" \
     --argjson max_tests_at_once "$MAX_CONCURRENCY_JSON" \
+    --argjson priority "$PRIORITY_JSON" \
+    --argjson limit_to_unmetered_slots "$LIMIT_TO_UNMETERED_SLOTS_JSON" \
     '{bundle_id: $bundle_id, platform: $platform, repo_full_name: $repo_full_name, ref: $ref}
      + (if $app_id != "" then {app_id: $app_id} else {} end)
      + (if $key_selector_mode == "true"
@@ -1206,7 +1322,9 @@ else
           + (if $folder_ids != [] then {folder_ids: $folder_ids} else {} end) end)
      + (if $environment != "" then {environment: $environment} else {} end)
      + (if $variables != "" then {variables: $variables} else {} end)
-     + (if $private_device != null
+     + (if $device_image != ""
+        then {device: {image: $device_image}}
+        elif $private_device != null
         then {device: $private_device}
         elif $devices_provided == "true"
         then {devices: $devices}
@@ -1221,7 +1339,9 @@ else
         else {} end)
      + (if $location != "" then {location: $location} else {} end)
      + (if $locale != "" then {locale: $locale} else {} end)
-     + (if $max_tests_at_once != null then {max_tests_at_once: $max_tests_at_once} else {} end)')
+     + (if $max_tests_at_once != null then {max_tests_at_once: $max_tests_at_once} else {} end)
+     + (if $priority != null then {priority: $priority} else {} end)
+     + (if $limit_to_unmetered_slots != null then {limit_to_unmetered_slots: $limit_to_unmetered_slots} else {} end)')
   # kcov-ignore-end
 fi
 
@@ -1275,6 +1395,9 @@ rm -f "$RUN_HEADERS_FILE"
 if [ "$HTTP_STATUS" != "200" ]; then
   echo "❌ ERROR: Failed to trigger flows (HTTP $HTTP_STATUS)"
   echo "   Response: $JSON_RESPONSE"
+  if is_slot_refusal "$JSON_RESPONSE"; then
+    echo "$SLOT_REFUSAL_HINT"
+  fi
   exit 1
 fi
 
@@ -1300,6 +1423,14 @@ else
   echo "✅ Triggered $FLOW_RUN_COUNT flow(s)"
 fi
 echo "   Batch ID: $BATCH_ID"
+
+# First line of each server error; the ⚠️ prefix and the ##[ rewrite stop runner commands.
+echo "$JSON_RESPONSE" | jq -r '.errors[]? | (if type == "string" then . elif type == "object" and (.message | type) == "string" then .message else tojson end) | gsub("\r"; "\n") | (split("\n")[0] // "") | gsub("##\\["; "# #[") | select(length > 0)' 2>/dev/null | while IFS= read -r refusal; do
+  echo "⚠️  $refusal"
+done
+if is_slot_refusal "$JSON_RESPONSE"; then
+  echo "$SLOT_REFUSAL_HINT"
+fi
 echo ""
 
 # Publish before polling so failed or interrupted tests still expose their batch.
@@ -1310,7 +1441,7 @@ fi
 # Polling configuration
 POLL_INTERVAL=15
 PRINTED_IDS_FILE=$(mktemp)
-trap "rm -f $PRINTED_IDS_FILE" EXIT
+trap 'rm -f "$PRINTED_IDS_FILE"; restart_runner_commands' EXIT
 
 # Initial poll to show all flow links upfront
 sleep 2
@@ -1362,6 +1493,7 @@ fi
 echo "⏳ Waiting for results..."
 echo ""
 
+SLOT_WAIT_SHOWN=false
 while true; do
   # kcov-ignore-start
   STATUS_RESPONSE=$(curl -s -X GET "$API_BASE_URL/api/v1/runs/status?batch_id=$BATCH_ID" \
@@ -1417,9 +1549,21 @@ while true; do
       REVIEW_SUMMARY=$(echo "$flow" | jq -r '.summary // empty')
       if [ -n "$REVIEW_SUMMARY" ]; then
         echo "      $REVIEW_SUMMARY"
+      elif [ "$FLOW_STATUS" = "skipped" ]; then
+        # Why the run never started, such as a full device limit or too few unmetered slots.
+        SKIP_REASON=$(echo "$flow" | jq -r '(.error_message | if type == "string" then . else "" end) | gsub("\r"; "\n") | split("\n")[0] // ""')
+        [ -z "$SKIP_REASON" ] || echo "      $SKIP_REASON"
       fi
     done
   done
+
+  # Say so when runs start waiting for a slot, and again only after a poll without the wait.
+  if echo "$STATUS_RESPONSE" | jq -e 'any(.run_groups[]?; .waiting_for? == "unmetered_slot")' >/dev/null 2>&1; then
+    [ "$SLOT_WAIT_SHOWN" = "true" ] || echo "⏳ Waiting for a free unmetered slot."
+    SLOT_WAIT_SHOWN=true
+  else
+    SLOT_WAIT_SHOWN=false
+  fi
 
   IS_COMPLETE=$(echo "$STATUS_RESPONSE" | jq -r '.is_complete')
   if [ "$IS_COMPLETE" = "true" ]; then
