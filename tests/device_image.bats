@@ -28,6 +28,12 @@ _assert_run_on_image() {
     assert_success
 }
 
+_web_step() {
+    export PLATFORM="web"
+    export APP_ID="my-app"
+    export URL="https://example.com"
+}
+
 @test "flow-ids: the run request names the device image" {
     export DEVICE_IMAGE="signed-in-wallet"
     _assert_run_on_image "signed-in-wallet" '.flow_ids == ["uuid-1"] and .platform == "android"'
@@ -106,16 +112,76 @@ _assert_run_on_image() {
     export PLATFORM="ios"
     export BUILD_PATH="$PROJECT_ROOT/tests/fixtures/dummy.ipa"
     export DEVICE_IMAGE="signed-in-wallet"
-    _assert_refused_before_upload "'device-image' is supported only for Android runs."
-    assert_output --partial "Device images are Android emulators. Remove it from this 'ios' step."
+    _assert_refused_before_upload "'device-image' is supported only for Android and web runs."
+    assert_output --partial "Device images are Android emulators and web browsers. Remove it from this 'ios' step."
 }
 
-@test "web: device-image is refused before registration" {
-    export PLATFORM="web"
-    export APP_ID="my-app"
-    export URL="https://example.com"
+@test "web: the run request names the browser image and no browser" {
+    _web_step
+    export DEVICE_IMAGE="Signed-in wallet"
+    _assert_run_on_image "Signed-in wallet" '
+      .flow_ids == ["uuid-1"] and .app_id == "my-app" and (has("web_browser") | not)'
+}
+
+@test "web: suite-keys and labels runs name the browser image" {
+    _web_step
+    export FLOW_IDS=""
+    export SUITE_KEYS="checkout"
     export DEVICE_IMAGE="signed-in-wallet"
-    _assert_refused_before_upload "'device-image' is supported only for Android runs."
+    _assert_run_on_image "signed-in-wallet" '.suite_keys == ["checkout"] and (has("web_browser") | not)'
+
+    export SUITE_KEYS=""
+    export LABELS="smoke"
+    _assert_run_on_image "signed-in-wallet" '.labels == ["smoke"] and (has("web_browser") | not)'
+}
+
+@test "web: dependencies are sent beside the browser image" {
+    _web_step
+    export DEVICE_IMAGE="signed-in-wallet"
+    export DEPENDENCIES='["11111111-1111-4111-8111-111111111111"]'
+    _assert_run_on_image "signed-in-wallet" '.dependencies == ["11111111-1111-4111-8111-111111111111"]'
+}
+
+@test "web: without device-image the run request keeps web-browser and has no device" {
+    _web_step
+    export WEB_BROWSER="firefox"
+    run bash "$ENTRYPOINT"
+    assert_success
+    run jq -e '.web_browser == "firefox" and (has("device") | not)' "$MOCK_CURL_CAPTURE_DIR/RUN_FLOWS.json"
+    assert_success
+}
+
+@test "web: device-image cannot be combined with web-browser" {
+    _web_step
+    export DEVICE_IMAGE="signed-in-wallet"
+    export WEB_BROWSER="chrome"
+    _assert_refused_before_upload "'device-image' cannot be combined with 'web-browser'"
+    assert_output --partial "A browser image runs in the browser it was saved from. Remove 'web-browser' from this step."
+}
+
+@test "web: device-image cannot be combined with a device input" {
+    _web_step
+    export DEVICE_IMAGE="signed-in-wallet"
+    export DEVICE_MODEL="latest"
+    _assert_refused_before_upload "'device-image' cannot be combined with 'device-model'"
+}
+
+@test "web: a registration-only step warns that device-image is ignored" {
+    _web_step
+    export FLOW_IDS=""
+    export DEVICE_IMAGE="signed-in-wallet"
+
+    run bash "$ENTRYPOINT"
+
+    assert_success
+    assert_output --partial "⚠️  'device-image' applies only when tests are selected; ignoring it"
+    [ ! -e "$MOCK_CURL_CAPTURE_DIR/RUN_FLOWS.json" ]
+}
+
+@test "android: web-browser is still ignored beside device-image" {
+    export DEVICE_IMAGE="signed-in-wallet"
+    export WEB_BROWSER="firefox"
+    _assert_run_on_image "signed-in-wallet" '.platform == "android" and (has("web_browser") | not)'
 }
 
 @test "chrome-extension: device-image is refused before upload" {
@@ -125,13 +191,14 @@ _assert_run_on_image() {
     export FLOW_IDS=""
     export DEVICE_IMAGE="signed-in-wallet"
     touch "$BUILD_PATH"
-    _assert_refused_before_upload "'device-image' is supported only for Android runs."
+    _assert_refused_before_upload "'device-image' is supported only for Android and web runs."
 }
 
 @test "device-image cannot be combined with physical-device true" {
     export DEVICE_IMAGE="signed-in-wallet"
     export PHYSICAL_DEVICE=" TRUE "
     _assert_refused_before_upload "'device-image' cannot be combined with 'physical-device: true'"
+    assert_output --partial "A device image is never a real device. Remove 'physical-device' from this step."
 }
 
 @test "device-image cannot be combined with another device input" {

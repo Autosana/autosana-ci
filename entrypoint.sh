@@ -356,12 +356,13 @@ if [ -n "${PRIVATE_DEVICE:-}" ]; then
   fi
 fi
 
-# Device image: an Android emulator the workspace saved, by name. The backend checks that it exists.
+# Device image: an Android emulator or a web browser the workspace saved, by name.
+# The backend checks that it exists and is the kind the app runs on.
 DEVICE_IMAGE_NAME=$(printf '%s' "${DEVICE_IMAGE:-}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
 if [ -n "${DEVICE_IMAGE:-}" ]; then
-  if [ "$PLATFORM" != "android" ]; then
-    echo "❌ ERROR: 'device-image' is supported only for Android runs."
-    echo "   Device images are Android emulators. Remove it from this '$PLATFORM' step."
+  if [ "$PLATFORM" != "android" ] && [ "$PLATFORM" != "web" ]; then
+    echo "❌ ERROR: 'device-image' is supported only for Android and web runs."
+    echo "   Device images are Android emulators and web browsers. Remove it from this '$PLATFORM' step."
     exit 1
   fi
   if [ -z "$DEVICE_IMAGE_NAME" ]; then
@@ -371,7 +372,12 @@ if [ -n "${DEVICE_IMAGE:-}" ]; then
   fi
   if [ "$(printf '%s' "${PHYSICAL_DEVICE:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" = "true" ]; then
     echo "❌ ERROR: 'device-image' cannot be combined with 'physical-device: true'."
-    echo "   Device images are Android emulators. Remove 'physical-device' from this step."
+    echo "   A device image is never a real device. Remove 'physical-device' from this step."
+    exit 1
+  fi
+  if [ "$PLATFORM" = "web" ] && [ -n "$WEB_BROWSER" ]; then
+    echo "❌ ERROR: 'device-image' cannot be combined with 'web-browser'."
+    echo "   A browser image runs in the browser it was saved from. Remove 'web-browser' from this step."
     exit 1
   fi
   for device_input in "private-device:${PRIVATE_DEVICE:-}" "devices:$DEVICES" "device-model:$DEVICE_MODEL" "os-version:$OS_VERSION" "model-match:${MODEL_MATCH:-}" "os-version-match:${OS_VERSION_MATCH:-}"; do
@@ -1226,7 +1232,8 @@ fi
 # Build the run-flows payload based on platform.
 # `web_browser` is only meaningful for web; we omit it for mobile so the
 # backend doesn't reject it as an extra field. Empty/unset WEB_BROWSER is
-# also omitted, letting the backend default kick in (chrome).
+# also omitted, letting the backend default kick in (chrome). A browser image
+# sets the browser itself, so a run on one never sends `web_browser`.
 if [ "$PLATFORM" = "web" ]; then
   # kcov-ignore-start
   RUN_PAYLOAD=$(jq -n \
@@ -1235,6 +1242,7 @@ if [ "$PLATFORM" = "web" ]; then
     --arg environment "$ENVIRONMENT" \
     --arg variables "$VARIABLES" \
     --arg web_browser "$WEB_BROWSER" \
+    --arg device_image "$DEVICE_IMAGE_NAME" \
     --arg location "$LOCATION_CODE" \
     --arg locale "$LOCALE_CODE" \
     --arg dependencies_provided "$DEPENDENCIES_PROVIDED" \
@@ -1261,7 +1269,11 @@ if [ "$PLATFORM" = "web" ]; then
           + (if $folder_ids != [] then {folder_ids: $folder_ids} else {} end) end)
      + (if $environment != "" then {environment: $environment} else {} end)
      + (if $variables != "" then {variables: $variables} else {} end)
-     + (if $web_browser != "" then {web_browser: $web_browser} else {} end)
+     + (if $device_image != ""
+        then {device: {image: $device_image}}
+        elif $web_browser != ""
+        then {web_browser: $web_browser}
+        else {} end)
      + (if $dependencies_provided == "true" then {dependencies: $dependencies} else {} end)
      + (if $location != "" then {location: $location} else {} end)
      + (if $locale != "" then {locale: $locale} else {} end)

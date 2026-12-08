@@ -41,7 +41,7 @@ inputs:
     description: "[Mobile runs] ID or name of one of your private devices. Runs the triggered flows on that phone. Prefer the ID in CI, because a name can be changed in the dashboard. Implies physical-device: true. Do not combine it with devices, device-model, os-version, model-match, os-version-match, or location."
     required: false
   device-image:
-    description: "[Android runs] Name of a device image to run on: an Android emulator your workspace saved with apps installed and accounts signed in. Flows triggered by this step start on a fresh copy of it. Do not combine it with physical-device, device-model, os-version, model-match, os-version-match, devices, or private-device."
+    description: "[Android and web runs] Name of a device image to run on: an Android emulator or a browser your workspace saved with apps or extensions installed and accounts signed in. Flows triggered by this step start on a fresh copy of it. Do not combine it with web-browser (a browser image sets the browser), physical-device, device-model, os-version, model-match, os-version-match, devices, or private-device."
     required: false
 
   # Web-specific inputs (required when platform is web). app-id is also optional for mobile.
@@ -109,7 +109,7 @@ inputs:
     description: "Comma-separated label names to run (e.g., 'smoke,regression'). Runs the union of all suites and flows carrying any of these labels. Combine with suite-ids/flow-ids to add to the selection. Not supported for Chrome extension uploads; trigger extension tests from a separate web Action step."
     required: false
   web-browser:
-    description: "[Web] Playwright engine to run on: chrome (default, real Google Chrome with proprietary codecs / DRM), chromium (bundled engine, no codecs / DRM), firefox, edge, or webkit (Safari's engine). Ignored for mobile platforms. Aliases accepted: msedge -> edge."
+    description: "[Web] Playwright engine to run on: chrome (default, real Google Chrome with proprietary codecs / DRM), chromium (bundled engine, no codecs / DRM), firefox, edge, or webkit (Safari's engine). Ignored for mobile platforms. Aliases accepted: msedge -> edge. Leave it out with device-image: the image sets the browser."
     required: false
   dependencies:
     description: "[Web runs only] JSON array overriding the app's default extension loadout for this run. Omit to inherit defaults; use [] for none; entries may be app UUID strings or {\"app_id\":\"...\",\"app_build_id\":\"...\"} pins. Not supported with suite-keys, folder-paths, mobile, or Chrome extension uploads."

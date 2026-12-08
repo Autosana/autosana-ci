@@ -74,7 +74,7 @@ Shared optional inputs:
 - `folder-ids`: Comma-separated dashboard folder UUIDs to run after a web or mobile upload. Copy an ID from the folder's **⋯** menu on the Flows page (**Copy folder ID**). Runs every suite and flow in those folders and the folders inside them. Combine with `suite-ids`/`flow-ids`/`labels` to add to the selection.
 - `folder-paths`: Comma-separated code-managed folder paths relative to `.autosana/`, such as `Auth/Onboarding`, to run from the checked-out commit
 - `labels`: Comma-separated label names to run after a web or mobile upload (e.g. `smoke` or `smoke,regression`). Runs the union of every suite and flow carrying any of the given labels, so you can replace long `flow-ids` lists with a single label. Combine with `suite-ids`/`flow-ids` to add to the selection. If no suite or flow matches, the action fails.
-- `web-browser`: Web only. Playwright engine to run on — `chrome` (default, real Google Chrome with proprietary codecs and DRM), `chromium` (bundled Chromium engine, no codecs / DRM), `firefox`, `edge`, or `webkit` (Safari's engine). Aliases accepted: `msedge` → `edge`. Ignored for mobile.
+- `web-browser`: Web only. Playwright engine to run on — `chrome` (default, real Google Chrome with proprietary codecs and DRM), `chromium` (bundled Chromium engine, no codecs / DRM), `firefox`, `edge`, or `webkit` (Safari's engine). Aliases accepted: `msedge` → `edge`. Ignored for mobile. Leave it out with `device-image`: the image sets the browser.
 - `dependencies`: Web runs only. A JSON array overriding the web app's default Chrome extension loadout for upload-triggered automations and direct runs. Omit it to inherit defaults, pass `'[]'` to load no extensions, or provide extension app UUIDs and optional build pins such as `'["app-uuid",{"app_id":"app-uuid","app_build_id":"build-uuid"}]'`. Requires a flow, suite, folder, or label selector. Currently unsupported with `suite-keys` and `folder-paths`.
 - `max-concurrency`: A whole number from 1 to 1000. Of the tests the step starts, at most this many run concurrently, and the rest wait their turn, so a capped run takes longer. For this run it overrides each suite's saved limit, and it applies when any flow, suite, folder, or label selector triggers tests. Runs that an upload starts through an automation use the limit saved on that automation.
 - `priority`: Whole number from 1 to 100 (default 50). Higher priority starts first when your workspace's tests wait. Needs a flow, suite, folder, or label selector. See [Run priority](https://docs.autosana.ai/suites#run-priority).
@@ -88,7 +88,7 @@ Shared optional inputs:
 - `os-version-match`: Real-device runs only. `similar` (default) lets a busy pinned `os-version` fall back to a nearby version; `exact` keeps that version. With nothing acceptable free, runs wait up to 5 minutes, then fail.
 - `devices`: Mobile runs only. JSON array of exactly two ordered device selections, used instead of the device inputs above to choose each device of a two-device flow. One-device flows in the same run use the first entry. An entry can name one of your private devices with `private_device_id` or `private_device_name`.
 - `private-device`: Mobile runs only. ID or name of one of your private devices (your own phones). Runs the triggered flows on that phone. Implies `physical-device: true`. See [Run on a private device](#run-on-a-private-device).
-- `device-image`: Android runs only. Name of a device image to run on: an Android emulator your workspace saved with apps installed and accounts signed in. Flows triggered by this step start on a fresh copy of it. See [Run on a device image](#run-on-a-device-image).
+- `device-image`: Android and web runs. Name of a device image to run on: an Android emulator or a browser your workspace saved with apps or extensions installed and accounts signed in. Flows triggered by this step start on a fresh copy of it. See [Run on a device image](#run-on-a-device-image).
 
 Direct test runs resolve code-managed flows, suites, and labels from the exact
 checked-out commit. GitHub repository metadata and a full commit SHA are required
@@ -239,9 +239,9 @@ A step with a private device in `devices` cannot set `location`.
 
 ### Run on a device image
 
-A device image is an Android emulator your workspace saved with apps installed
-and accounts signed in. To start the triggered flows on a fresh copy of one,
-pass its name through `device-image`:
+A device image is an Android emulator or a browser your workspace saved with
+apps or extensions installed and accounts signed in. To start the triggered
+flows on a fresh copy of one, pass its name through `device-image`:
 
 ```yaml
 - uses: autosana/autosana-ci@main
@@ -254,9 +254,26 @@ pass its name through `device-image`:
     device-image: "Signed-in wallet"
 ```
 
-Device images are Android emulators, so the action refuses `device-image` on any
-other platform. Do not combine it with `physical-device: true`, `device-model`,
-`os-version`, `model-match`, `os-version-match`, `devices`, or `private-device`.
+For a web app, name a browser image:
+
+```yaml
+- uses: autosana/autosana-ci@main
+  with:
+    api-key: ${{ secrets.AUTOSANA_KEY }}
+    platform: web
+    app-id: my-web-app
+    url: https://preview.example.com
+    labels: "smoke"
+    device-image: "Signed-in wallet"
+```
+
+An Android app runs on an Android image and a web app on a browser image. The
+action refuses `device-image` on iOS and Chrome extension steps. A browser image
+runs in the browser it was saved from, so do not set `web-browser` with it. The
+extensions a browser image holds always load, and `dependencies` adds others
+beside them. Do not combine `device-image` with `physical-device: true`,
+`device-model`, `os-version`, `model-match`, `os-version-match`, `devices`, or
+`private-device`.
 The input applies only when the step selects tests.
 
 ### Fire-and-forget runs
