@@ -88,6 +88,7 @@ Shared optional inputs:
 - `os-version-match`: Real-device runs only. `similar` (default) lets a busy pinned `os-version` fall back to a nearby version; `exact` keeps that version. With nothing acceptable free, runs wait up to 5 minutes, then fail.
 - `devices`: Mobile runs only. JSON array of exactly two ordered device selections, used instead of the device inputs above to choose each device of a two-device flow. One-device flows in the same run use the first entry. An entry can name one of your private devices with `private_device_id` or `private_device_name`.
 - `private-device`: Mobile runs only. ID or name of one of your private devices (your own phones). Runs the triggered flows on that phone. Implies `physical-device: true`. See [Run on a private device](#run-on-a-private-device).
+- `device-image`: Android runs only. Name of a device image to run on: an Android emulator your workspace saved with apps installed and accounts signed in. Flows triggered by this step start on a fresh copy of it. See [Run on a device image](#run-on-a-device-image).
 
 Direct test runs resolve code-managed flows, suites, and labels from the exact
 checked-out commit. GitHub repository metadata and a full commit SHA are required
@@ -235,6 +236,28 @@ other entry can be another private device or a shared real device
 ```
 
 A step with a private device in `devices` cannot set `location`.
+
+### Run on a device image
+
+A device image is an Android emulator your workspace saved with apps installed
+and accounts signed in. To start the triggered flows on a fresh copy of one,
+pass its name through `device-image`:
+
+```yaml
+- uses: autosana/autosana-ci@main
+  with:
+    api-key: ${{ secrets.AUTOSANA_KEY }}
+    platform: android
+    bundle-id: com.example.app
+    build-path: build/app-release.apk
+    labels: "smoke"
+    device-image: "Signed-in wallet"
+```
+
+Device images are Android emulators, so the action refuses `device-image` on any
+other platform. Do not combine it with `physical-device: true`, `device-model`,
+`os-version`, `model-match`, `os-version-match`, `devices`, or `private-device`.
+The input applies only when the step selects tests.
 
 ### Fire-and-forget runs
 
