@@ -37,6 +37,7 @@ _common_setup() {
     export OS_VERSION=""
     export DEVICES=""
     export PRIVATE_DEVICE=""
+    export DEVICE_IMAGE=""
     export MAX_CONCURRENCY=""
     export PRIORITY=""
     export LIMIT_TO_UNMETERED_SLOTS=""

@@ -356,6 +356,36 @@ if [ -n "${PRIVATE_DEVICE:-}" ]; then
   fi
 fi
 
+# Device image: an Android emulator the workspace saved, by name. The backend checks that it exists.
+DEVICE_IMAGE_NAME=$(printf '%s' "${DEVICE_IMAGE:-}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+if [ -n "${DEVICE_IMAGE:-}" ]; then
+  if [ "$PLATFORM" != "android" ]; then
+    echo "❌ ERROR: 'device-image' is supported only for Android runs."
+    echo "   Device images are Android emulators. Remove it from this '$PLATFORM' step."
+    exit 1
+  fi
+  if [ -z "$DEVICE_IMAGE_NAME" ]; then
+    echo "❌ ERROR: 'device-image' is blank."
+    echo "   Set it to a device image name, or remove it from this step."
+    exit 1
+  fi
+  if [ "$(printf '%s' "${PHYSICAL_DEVICE:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" = "true" ]; then
+    echo "❌ ERROR: 'device-image' cannot be combined with 'physical-device: true'."
+    echo "   Device images are Android emulators. Remove 'physical-device' from this step."
+    exit 1
+  fi
+  for device_input in "private-device:${PRIVATE_DEVICE:-}" "devices:$DEVICES" "device-model:$DEVICE_MODEL" "os-version:$OS_VERSION" "model-match:${MODEL_MATCH:-}" "os-version-match:${OS_VERSION_MATCH:-}"; do
+    if [ -n "$(printf '%s' "${device_input#*:}" | tr -d '[:space:]')" ]; then
+      echo "❌ ERROR: 'device-image' cannot be combined with '${device_input%%:*}'."
+      echo "   A device image already says which device to use. Remove '${device_input%%:*}' from this step."
+      exit 1
+    fi
+  done
+  if ! has_test_selector; then
+    echo "⚠️  'device-image' applies only when tests are selected; ignoring it because no flow, suite, folder, or label is selected."
+  fi
+fi
+
 # Of the tests this step starts, at most MAX_CONCURRENCY run concurrently.
 MAX_CONCURRENCY_JSON="null"
 MAX_CONCURRENCY_VALUE=$(printf '%s' "${MAX_CONCURRENCY:-}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
@@ -1254,6 +1284,7 @@ else
     --arg os_version_match "$OS_VERSION_MATCH_LOWER" \
     --arg devices_provided "$DEVICES_PROVIDED" \
     --argjson private_device "$PRIVATE_DEVICE_JSON" \
+    --arg device_image "$DEVICE_IMAGE_NAME" \
     --arg location "$LOCATION_CODE" \
     --arg locale "$LOCALE_CODE" \
     --arg key_selector_mode "$KEY_SELECTOR_MODE" \
@@ -1279,7 +1310,9 @@ else
           + (if $folder_ids != [] then {folder_ids: $folder_ids} else {} end) end)
      + (if $environment != "" then {environment: $environment} else {} end)
      + (if $variables != "" then {variables: $variables} else {} end)
-     + (if $private_device != null
+     + (if $device_image != ""
+        then {device: {image: $device_image}}
+        elif $private_device != null
         then {device: $private_device}
         elif $devices_provided == "true"
         then {devices: $devices}
