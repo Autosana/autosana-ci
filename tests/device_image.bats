@@ -135,6 +135,13 @@ _web_step() {
     _assert_run_on_image "signed-in-wallet" '.labels == ["smoke"] and (has("web_browser") | not)'
 }
 
+@test "web: dependencies are sent beside the browser image" {
+    _web_step
+    export DEVICE_IMAGE="signed-in-wallet"
+    export DEPENDENCIES='["11111111-1111-4111-8111-111111111111"]'
+    _assert_run_on_image "signed-in-wallet" '.dependencies == ["11111111-1111-4111-8111-111111111111"]'
+}
+
 @test "web: without device-image the run request keeps web-browser and has no device" {
     _web_step
     export WEB_BROWSER="firefox"

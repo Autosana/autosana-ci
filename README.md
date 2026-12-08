@@ -269,9 +269,11 @@ For a web app, name a browser image:
 
 An Android app runs on an Android image and a web app on a browser image. The
 action refuses `device-image` on iOS and Chrome extension steps. A browser image
-runs in the browser it was saved from, so do not set `web-browser` with it. Do
-not combine `device-image` with `physical-device: true`, `device-model`,
-`os-version`, `model-match`, `os-version-match`, `devices`, or `private-device`.
+runs in the browser it was saved from, so do not set `web-browser` with it. The
+extensions a browser image holds always load, and `dependencies` adds others
+beside them. Do not combine `device-image` with `physical-device: true`,
+`device-model`, `os-version`, `model-match`, `os-version-match`, `devices`, or
+`private-device`.
 The input applies only when the step selects tests.
 
 ### Fire-and-forget runs
