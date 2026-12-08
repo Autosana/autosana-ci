@@ -239,6 +239,19 @@ setup() {
     assert_output "$(printf 'START_UPLOAD\nUPLOAD_FILE\nCONFIRM_UPLOAD\nRUN_FLOWS')"
 }
 
+@test "build-path set waits when a devices entry selects another platform without app_build_id" {
+    export BUILD_PATH="$PROJECT_ROOT/tests/fixtures/dummy.apk"
+    export MOCK_RUN_FLOWS_STATUS_SEQUENCE="404,200"
+    export MOCK_RUN_FLOWS_404_BODY='{"detail":"Device 2: No app build found"}'
+    export DEVICES='[{"physical": false}, {"physical": false, "platform": "ios"}]'
+
+    run bash "$ENTRYPOINT"
+
+    assert_success
+    [ "$(grep -cx RUN_FLOWS "$MOCK_CURL_CALL_LOG")" -eq 2 ]
+    assert_output --partial "(attempt 1/40): Device 2: No app build found"
+}
+
 @test "no build-path warns about upload-only inputs it ignores" {
     export APP_NAME="My App"
     export ENABLE_IOS_KEYCHAIN_ACCESS_GROUP_REMAPPING="true"

@@ -357,7 +357,7 @@ setup() {
     run bash "$ENTRYPOINT"
 
     assert_failure
-    assert_output --partial "each device may only contain physical, model, os_version, match, private_device_id, private_device_name, bundle_id, app_id, and app_build_id, with valid values."
+    assert_output --partial "each device may only contain physical, model, os_version, match, private_device_id, private_device_name, bundle_id, app_id, app_build_id, and platform, with valid values."
     refute_output --partial "Triggering flows"
 }
 
@@ -454,14 +454,14 @@ setup() {
 
 @test "devices JSON refuses a non-string or null app field with the field list" {
     export FLOW_IDS="uuid-1"
-    for field in bundle_id app_id app_build_id; do
+    for field in bundle_id app_id app_build_id platform; do
         for value in 7 null; do
             export DEVICES="[{\"physical\": false}, {\"physical\": false, \"$field\": $value}]"
 
             run bash "$ENTRYPOINT"
 
             assert_failure
-            assert_output --partial "each device may only contain physical, model, os_version, match, private_device_id, private_device_name, bundle_id, app_id, and app_build_id, with valid values."
+            assert_output --partial "each device may only contain physical, model, os_version, match, private_device_id, private_device_name, bundle_id, app_id, app_build_id, and platform, with valid values."
             refute_output --partial "jq:"
             refute_output --partial "Triggering flows"
         done
@@ -497,8 +497,35 @@ setup() {
     run bash "$ENTRYPOINT"
 
     assert_failure
-    assert_output --partial "bundle_id, app_id, and app_build_id"
+    assert_output --partial "bundle_id, app_id, app_build_id, and platform"
     refute_output --partial "Triggering flows"
+}
+
+@test "devices JSON trims and lowercases platform and allows mixed real and virtual pairs" {
+    export FLOW_IDS="uuid-1"
+    export DEVICES='[{"physical": true, "model": "Pixel 9"}, {"physical": false, "bundle_id": "com.example.rider", "platform": " IOS "}]'
+    export MOCK_CURL_CAPTURE_DIR="$BATS_TEST_TMPDIR/device-platform-mixed"
+    export MOCK_POLL_RESPONSE_FILE="$PROJECT_ROOT/tests/fixtures/poll_all_passed.json"
+
+    run bash "$ENTRYPOINT"
+
+    assert_success
+    run jq -e '.devices == [{physical: true, model: "Pixel 9"}, {physical: false, bundle_id: "com.example.rider", platform: "ios"}]' \
+        "$MOCK_CURL_CAPTURE_DIR/RUN_FLOWS.json"
+    assert_success
+}
+
+@test "devices JSON rejects unsupported or blank device platforms" {
+    export FLOW_IDS="uuid-1"
+    for invalid in "web" "windows" "  "; do
+        export DEVICES="[{\"physical\": false}, {\"physical\": false, \"platform\": \"$invalid\"}]"
+
+        run bash "$ENTRYPOINT"
+
+        assert_failure
+        assert_output --partial 'platform must be "ios" or "android"'
+        refute_output --partial "Triggering flows"
+    done
 }
 
 @test "devices JSON rejects a blank model" {
@@ -887,6 +914,56 @@ setup() {
     run bash "$ENTRYPOINT"
     assert_failure
     assert_output --partial "Failed to retrieve batch ID"
+}
+
+@test "run-flows 200 with two errors prints both" {
+    export FLOW_IDS="uuid-1"
+    export MOCK_CURL_BODY_RUN_FLOWS='{"batch_id":"batch-001","flow_run_count":1,"errors":["Your company has no mobile virtual slots. Send limit_to_unmetered_slots false to pay for device time.",{"message":"Second refusal."}]}'
+    run bash "$ENTRYPOINT"
+    assert_failure 1
+    assert_line "   - Your company has no mobile virtual slots. Send limit_to_unmetered_slots false to pay for device time."
+    assert_line "   - Second refusal."
+}
+
+@test "run-flows 200 without errors prints nothing new" {
+    export FLOW_IDS="uuid-1"
+    for body in '{"batch_id":"batch-001","flow_run_count":2}' '{"batch_id":"batch-001","flow_run_count":2,"errors":[]}'; do
+        export MOCK_CURL_BODY_RUN_FLOWS="$body"
+        run bash "$ENTRYPOINT"
+        assert_success
+        refute_output --partial "⚠️"
+        refute_output --partial "did not start"
+    done
+}
+
+@test "run-flows error with a newline and a workflow command prints one line" {
+    export FLOW_IDS="uuid-1"
+    export MOCK_CURL_BODY_RUN_FLOWS='{"batch_id":"batch-001","flow_run_count":1,"errors":["Refused.\n::error::injected","Also refused.\r::warning::injected"]}'
+    run bash "$ENTRYPOINT"
+    assert_failure 1
+    assert_line "   - Refused. ::error::injected"
+    assert_line "   - Also refused. ::warning::injected"
+    refute_line --regexp '^::'
+}
+
+@test "run-flows error with an old-style runner command prints no ##[" {
+    export FLOW_IDS="uuid-1"
+    export MOCK_CURL_BODY_RUN_FLOWS='{"batch_id":"batch-001","flow_run_count":1,"errors":["##[add-mask]secret"]}'
+    run bash "$ENTRYPOINT"
+    assert_failure 1
+    assert_line "   - # #[add-mask]secret"
+    refute_output --partial "##["
+}
+
+@test "wait=false prints the run-flows errors before exiting" {
+    export FLOW_IDS="uuid-1"
+    export WAIT="false"
+    export MOCK_CURL_BODY_RUN_FLOWS='{"batch_id":"batch-001","flow_run_count":1,"errors":["First refusal.","Second refusal."]}'
+    run bash "$ENTRYPOINT"
+    assert_failure 1
+    assert_line "   - First refusal."
+    assert_line "   - Second refusal."
+    assert_output --partial "Not waiting for results"
 }
 
 # --- Flow results ---

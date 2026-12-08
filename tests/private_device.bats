@@ -234,7 +234,7 @@ OTHER_UUID="7a2b9c1d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
     _assert_refused_before_run "private_device_id must be a device ID"
     for value in 123 null; do
         export DEVICES="[{\"private_device_id\": $value}, {\"physical\": true}]"
-        _assert_refused_before_run "each device may only contain physical, model, os_version, match, private_device_id, private_device_name, bundle_id, app_id, and app_build_id"
+        _assert_refused_before_run "each device may only contain physical, model, os_version, match, private_device_id, private_device_name, bundle_id, app_id, app_build_id, and platform"
     done
 }
 
@@ -281,11 +281,10 @@ OTHER_UUID="7a2b9c1d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
     refute_output --partial "A private device in 'devices' cannot be combined with 'location'."
 }
 
-@test "devices: a private device cannot be paired with an emulator" {
-    for partner in '{"model": "Pixel 9"}' '{"physical": false}'; do
+@test "devices: a private device can be paired with an emulator or simulator" {
+    for partner in '{"model": "Pixel 9"}' '{"physical": false}' '{"physical": false, "bundle_id": "com.example.rider", "platform": "android"}'; do
         export DEVICES="[{\"private_device_id\": \"$DEVICE_UUID\"}, $partner]"
-        _assert_refused_before_run "A private device can only be paired with another private device or a shared real device."
-        assert_output --partial 'Set "physical": true on the other devices entry.'
+        _assert_run_devices "$DEVICES"
     done
 }
 

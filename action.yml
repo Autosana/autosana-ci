@@ -35,7 +35,7 @@ inputs:
     description: "[Real-device runs] 'similar' (default): if no free device has the pinned os-version, a nearby version may be used. 'exact': only that OS version, waiting up to 5 minutes before failing."
     required: false
   devices:
-    description: "[Mobile runs] JSON array of exactly two ordered device selections with physical, model, os_version, and match fields as needed. Use it instead of physical-device, device-model, and os-version to choose each device of a two-device flow; one-device flows in the same run use the first entry and run the step's app. An entry can instead name a private device with private_device_id or private_device_name. Set only one of these fields in an entry, and no model, os_version, or match. To run another app on a device, name the app on that entry with bundle_id or app_id (an app UUID or a custom app ID). The app must use the same platform and environment as the step's app. Pin a build with app_build_id. Without app_build_id, the device runs that app's build from this commit."
+    description: "[Mobile runs] JSON array of exactly two ordered device selections with physical, model, os_version, match, and platform ('ios' or 'android') fields as needed. Use it instead of physical-device, device-model, and os-version to choose each device of a two-device flow; entries may mix physical and virtual devices (including pairing a private device with a simulator or emulator). One-device flows in the same run use the first entry and run the step's app. An entry can instead name a private device with private_device_id or private_device_name. Set only one of these fields in an entry, and no model, os_version, or match. To run another app on a device, name the app on that entry with bundle_id, app_id (an app UUID or a custom app ID), and/or platform. Entries may mix iOS and Android apps in the same environment (set platform to disambiguate bundle_id across OSes), never web with mobile. Pin a build with app_build_id. Without app_build_id, the device runs that app's build from this commit."
     required: false
   private-device:
     description: "[Mobile runs] ID or name of one of your private devices. Runs the triggered flows on that phone. Prefer the ID in CI, because a name can be changed in the dashboard. Implies physical-device: true. Do not combine it with devices, device-model, os-version, model-match, os-version-match, or location."
@@ -114,6 +114,11 @@ inputs:
   max-concurrency:
     description: "Whole number from 1 to 1000. Of the tests this step starts, at most this many run concurrently. The rest wait. Overrides each suite's saved limit for this run. Applies when an ID, key, folder, or label selector triggers tests. Runs that an upload starts use the limit saved on each automation."
     required: false
+  priority:
+    description: "Whole number from 1 to 100 (default 50). Higher priority starts first when tests wait. Needs a flow, suite, folder, or label selector."
+  limit-to-unmetered-slots:
+    description: "true or false. true: the tests this step starts use only your company's unmetered slots and pay no device time. They wait when no slot is free. false: the tests may pay for device time. Omitted: your company's setting applies. Applies when an ID, key, folder, or label selector triggers tests. Runs that an upload starts through an automation follow your company's setting."
+    required: false
   wait:
     description: "Wait for triggered flows to finish and gate the job on their result (default: true). Set to 'false' to trigger the flows, print their run links, and exit immediately without blocking CI. Applies when an ID, key, folder, or label selector triggers tests. With either value, the step fails when Autosana does not start a requested test or suite. Snoozed tests do not count."
     required: false
@@ -170,4 +175,6 @@ runs:
         WEB_BROWSER: ${{ inputs.web-browser }}
         DEPENDENCIES: ${{ inputs.dependencies }}
         MAX_CONCURRENCY: ${{ inputs.max-concurrency }}
+        PRIORITY: ${{ inputs.priority }}
+        LIMIT_TO_UNMETERED_SLOTS: ${{ inputs.limit-to-unmetered-slots }}
         WAIT: ${{ inputs.wait }}

@@ -1,6 +1,27 @@
 #!/bin/bash
 set -e
 
+# Printed server text must not issue GitHub runner commands. Only the secret token restarts them.
+RUNNER_COMMANDS_TOKEN=""
+stop_runner_commands() {
+  [ "${GITHUB_ACTIONS:-}" = "true" ] || return 0
+  RUNNER_COMMANDS_TOKEN="autosana-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+  echo "::stop-commands::$RUNNER_COMMANDS_TOKEN"
+}
+restart_runner_commands() {
+  [ -n "$RUNNER_COMMANDS_TOKEN" ] || return 0
+  echo "::$RUNNER_COMMANDS_TOKEN::"
+  RUNNER_COMMANDS_TOKEN=""
+}
+# Issue one runner command of the action's own, such as "::warning::...".
+runner_command() {
+  restart_runner_commands
+  echo "$1"
+  stop_runner_commands
+}
+trap restart_runner_commands EXIT
+stop_runner_commands
+
 echo "🚀 ========================================"
 echo "🚀 Autosana CI Upload Script Starting"
 echo "🚀 ========================================"
@@ -32,6 +53,18 @@ has_test_selector() {
   [ -n "$SUITE_IDS" ] || [ -n "$FLOW_IDS" ] || [ -n "$LABELS" ] || [ -n "$FOLDER_IDS" ] \
     || [ -n "$SUITE_KEYS" ] || [ -n "$FLOW_KEYS" ] || [ -n "$FOLDER_PATHS" ]
 }
+
+# True when a run response refuses runs for lack of unmetered slots or names the API field.
+is_slot_refusal() {
+  # kcov-ignore-start
+  jq -e 'def names_field: tostring | contains("limit_to_unmetered_slots");
+    (if (.detail | type) == "object"
+      then .detail.code == "UNMETERED_SLOTS_EXCEEDED" or (.detail.detail | names_field)
+      else ((.detail // "") | names_field) end)
+    or any(.errors[]?; (if type == "object" then .message else . end) | names_field)' >/dev/null 2>&1 <<< "$1"
+  # kcov-ignore-end
+}
+SLOT_REFUSAL_HINT="   Set limit-to-unmetered-slots: false on this step to pay for device time."
 
 KEY_SELECTOR_MODE=false
 if [ -n "$FLOW_KEYS" ] || [ -n "$SUITE_KEYS" ] || [ -n "$FOLDER_PATHS" ]; then
@@ -339,6 +372,40 @@ if [ -n "$MAX_CONCURRENCY_VALUE" ]; then
   fi
 fi
 
+# Pending runs of a workspace start highest priority first, then oldest first.
+PRIORITY_JSON="null"
+PRIORITY_VALUE=$(printf '%s' "${PRIORITY:-}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+if [ -n "$PRIORITY_VALUE" ]; then
+  if [[ ! "$PRIORITY_VALUE" =~ ^([1-9][0-9]?|100)$ ]]; then
+    echo "❌ ERROR: 'priority' must be a whole number from 1 to 100."
+    echo "   Provided: '$PRIORITY'"
+    exit 1
+  fi
+  PRIORITY_JSON="$PRIORITY_VALUE"
+  if ! has_test_selector; then
+    echo "⚠️  The action ignores 'priority' because this step selects no flow, suite, folder, or label."
+    echo "   Runs that the upload starts get the default priority."
+  fi
+fi
+
+# true: the tests this step starts use only unmetered slots. false: they may pay for device time.
+LIMIT_TO_UNMETERED_SLOTS_JSON="null"
+LIMIT_TO_UNMETERED_SLOTS_VALUE=$(printf '%s' "${LIMIT_TO_UNMETERED_SLOTS:-}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | tr '[:upper:]' '[:lower:]')
+if [ -n "$LIMIT_TO_UNMETERED_SLOTS_VALUE" ]; then
+  case "$LIMIT_TO_UNMETERED_SLOTS_VALUE" in
+    true|false) LIMIT_TO_UNMETERED_SLOTS_JSON="$LIMIT_TO_UNMETERED_SLOTS_VALUE" ;;
+    *)
+      echo "❌ ERROR: 'limit-to-unmetered-slots' must be true or false."
+      echo "   Provided: '$LIMIT_TO_UNMETERED_SLOTS'"
+      exit 1
+      ;;
+  esac
+  if ! has_test_selector; then
+    echo "⚠️  The action ignores 'limit-to-unmetered-slots' because this step selects no flow, suite, folder, or label."
+    echo "   Runs that the upload starts follow your company's setting."
+  fi
+fi
+
 # A deployment can target a different commit from the trusted workflow checkout.
 # Keep checkout-based detection for other events (including intentional custom refs).
 PR_HEAD_SHA=$(jq -r '.pull_request.head.sha // empty' "${GITHUB_EVENT_PATH:-}" 2>/dev/null || true)
@@ -473,7 +540,7 @@ if [ "$PLATFORM" = "web" ]; then
 
   REGISTERED_WEB_BUILD_ID=$(echo "$JSON_RESPONSE" | jq -r '.build_id // empty')
   if [ -z "$REGISTERED_WEB_BUILD_ID" ]; then
-    echo "::warning::Registration did not return build_id; tests will use the app default build."
+    runner_command "::warning::Registration did not return build_id; tests will use the app default build."
   else
     echo "Tests pinned to registered web build: $REGISTERED_WEB_BUILD_ID"
   fi
@@ -884,7 +951,7 @@ if [ -n "$(echo "$DEVICES" | tr -d '[:space:]')" ]; then
     # kcov-ignore-start
     if ! echo "$DEVICES_JSON" | jq -e '
       all(.[];
-        ((keys_unsorted - ["physical", "model", "os_version", "match", "private_device_id", "private_device_name", "bundle_id", "app_id", "app_build_id"]) | length == 0)
+        ((keys_unsorted - ["physical", "model", "os_version", "match", "private_device_id", "private_device_name", "bundle_id", "app_id", "app_build_id", "platform"]) | length == 0)
         and ((has("physical") | not) or ((.physical | type) == "boolean"))
         and ((has("match") | not) or .match == null or (
           (.match | type) == "object"
@@ -898,10 +965,11 @@ if [ -n "$(echo "$DEVICES" | tr -d '[:space:]')" ]; then
         and ((has("bundle_id") | not) or ((.bundle_id | type) == "string"))
         and ((has("app_id") | not) or ((.app_id | type) == "string"))
         and ((has("app_build_id") | not) or ((.app_build_id | type) == "string"))
+        and ((has("platform") | not) or ((.platform | type) == "string"))
       )
     ' >/dev/null; then
     # kcov-ignore-end
-      echo "❌ ERROR: each device may only contain physical, model, os_version, match, private_device_id, private_device_name, bundle_id, app_id, and app_build_id, with valid values."
+      echo "❌ ERROR: each device may only contain physical, model, os_version, match, private_device_id, private_device_name, bundle_id, app_id, app_build_id, and platform, with valid values."
       echo "   Set physical to true or false."
       echo "   Set match to {\"model\": ..., \"os_version\": ...}, each \"similar\" or \"exact\", lowercase."
       echo "   Set every other field to a string."
@@ -915,6 +983,7 @@ if [ -n "$(echo "$DEVICES" | tr -d '[:space:]')" ]; then
         | if has("bundle_id") then .bundle_id |= gsub("^\\s+|\\s+$"; "") else . end
         | if has("app_id") then .app_id |= gsub("^\\s+|\\s+$"; "") else . end
         | if has("app_build_id") then .app_build_id |= (gsub("^\\s+|\\s+$"; "") | ascii_downcase) else . end
+        | if has("platform") then .platform |= (gsub("^\\s+|\\s+$"; "") | ascii_downcase) else . end
       )
     ')
     # kcov-ignore-end
@@ -981,19 +1050,15 @@ if [ -n "$(echo "$DEVICES" | tr -d '[:space:]')" ]; then
         echo "   Private devices do not support a run location yet. Remove 'location' from this step."
         exit 1
       fi
-      # kcov-ignore-start
-      if ! echo "$DEVICES_JSON" | jq -e '
-        all(.[] | select((has("private_device_id") or has("private_device_name")) | not); .physical == true)
-      ' >/dev/null; then
-      # kcov-ignore-end
-        echo "❌ ERROR: A private device can only be paired with another private device or a shared real device."
-        echo "   Set \"physical\": true on the other devices entry."
-        exit 1
-      fi
     fi
     if ! echo "$DEVICES_JSON" | jq -e 'all(.[]; all(.bundle_id, .app_id; . == null or length > 0))' >/dev/null; then
       echo "❌ ERROR: a device's bundle_id and app_id must not be blank."
       echo "   Remove the blank field from that devices entry, or fill in the value."
+      exit 1
+    fi
+    if ! echo "$DEVICES_JSON" | jq -e 'all(.[] | select(has("platform")); .platform == "ios" or .platform == "android")' >/dev/null; then
+      echo "❌ ERROR: a device's platform must be \"ios\" or \"android\" (web apps cannot be mixed with mobile devices)."
+      echo "   Set platform to \"ios\" or \"android\", or remove it from that devices entry."
       exit 1
     fi
     # kcov-ignore-start
@@ -1006,7 +1071,7 @@ if [ -n "$(echo "$DEVICES" | tr -d '[:space:]')" ]; then
       echo "   Find the build ID with the List App Builds API: GET /api/v1/apps/<app UUID>/builds."
       exit 1
     fi
-    if echo "$DEVICES_JSON" | jq -e 'any(.[]; (has("bundle_id") or has("app_id")) and (has("app_build_id") | not))' >/dev/null; then
+    if echo "$DEVICES_JSON" | jq -e 'any(.[]; (has("bundle_id") or has("app_id") or has("platform")) and (has("app_build_id") | not))' >/dev/null; then
       DEVICE_APP_NEEDS_COMMIT_BUILD="true"
     fi
     if ! echo "$DEVICES_JSON" | jq -e '
@@ -1185,6 +1250,8 @@ if [ "$PLATFORM" = "web" ]; then
     --argjson folder_paths "$FOLDER_PATHS_JSON" \
     --argjson dependencies "$DEPENDENCIES_JSON" \
     --argjson max_tests_at_once "$MAX_CONCURRENCY_JSON" \
+    --argjson priority "$PRIORITY_JSON" \
+    --argjson limit_to_unmetered_slots "$LIMIT_TO_UNMETERED_SLOTS_JSON" \
     '{app_id: $app_id, repo_full_name: $repo_full_name, ref: $ref}
      + (if $app_build_id != "" then {app_build_id: $app_build_id} else {} end)
      + (if $key_selector_mode == "true"
@@ -1198,7 +1265,9 @@ if [ "$PLATFORM" = "web" ]; then
      + (if $dependencies_provided == "true" then {dependencies: $dependencies} else {} end)
      + (if $location != "" then {location: $location} else {} end)
      + (if $locale != "" then {locale: $locale} else {} end)
-     + (if $max_tests_at_once != null then {max_tests_at_once: $max_tests_at_once} else {} end)')
+     + (if $max_tests_at_once != null then {max_tests_at_once: $max_tests_at_once} else {} end)
+     + (if $priority != null then {priority: $priority} else {} end)
+     + (if $limit_to_unmetered_slots != null then {limit_to_unmetered_slots: $limit_to_unmetered_slots} else {} end)')
   # kcov-ignore-end
 else
   # kcov-ignore-start
@@ -1229,6 +1298,8 @@ else
     --argjson folder_ids "$FOLDER_IDS_JSON" \
     --argjson folder_paths "$FOLDER_PATHS_JSON" \
     --argjson max_tests_at_once "$MAX_CONCURRENCY_JSON" \
+    --argjson priority "$PRIORITY_JSON" \
+    --argjson limit_to_unmetered_slots "$LIMIT_TO_UNMETERED_SLOTS_JSON" \
     '{bundle_id: $bundle_id, platform: $platform, repo_full_name: $repo_full_name, ref: $ref}
      + (if $app_id != "" then {app_id: $app_id} else {} end)
      + (if $key_selector_mode == "true"
@@ -1253,7 +1324,9 @@ else
         else {} end)
      + (if $location != "" then {location: $location} else {} end)
      + (if $locale != "" then {locale: $locale} else {} end)
-     + (if $max_tests_at_once != null then {max_tests_at_once: $max_tests_at_once} else {} end)')
+     + (if $max_tests_at_once != null then {max_tests_at_once: $max_tests_at_once} else {} end)
+     + (if $priority != null then {priority: $priority} else {} end)
+     + (if $limit_to_unmetered_slots != null then {limit_to_unmetered_slots: $limit_to_unmetered_slots} else {} end)')
   # kcov-ignore-end
 fi
 
@@ -1321,6 +1394,9 @@ rm -f "$RUN_HEADERS_FILE"
 if [ "$HTTP_STATUS" != "200" ]; then
   echo "❌ ERROR: Failed to trigger flows (HTTP $HTTP_STATUS)"
   echo "   Response: $JSON_RESPONSE"
+  if is_slot_refusal "$JSON_RESPONSE"; then
+    echo "$SLOT_REFUSAL_HINT"
+  fi
   exit 1
 fi
 
@@ -1346,15 +1422,25 @@ else
   echo "✅ Triggered $FLOW_RUN_COUNT flow(s)"
 fi
 echo "   Batch ID: $BATCH_ID"
-echo ""
 
 # A 200 can still carry reasons why some requested tests did not start.
 NOT_STARTED_COUNT=$(echo "$JSON_RESPONSE" | jq '.errors | if type == "array" then length else 0 end')
 if [ "$NOT_STARTED_COUNT" -gt 0 ]; then
   echo "❌ ERROR: Autosana did not start $NOT_STARTED_COUNT requested test(s) or suite(s):"
-  echo "$JSON_RESPONSE" | jq -r '.errors[] | (if type == "string" then . else tojson end) | gsub("[\\r\\n]+"; " ") | "   - " + .'
-  echo ""
+  # kcov-ignore-start
+  echo "$JSON_RESPONSE" | jq -r '
+    .errors[]
+    | (if type == "string" then . elif type == "object" and (.message | type) == "string" then .message else tojson end)
+    | gsub("[\\r\\n]+"; " ")
+    | gsub("##\\["; "# #[")
+    | "   - " + .
+  '
+  # kcov-ignore-end
+  if is_slot_refusal "$JSON_RESPONSE"; then
+    echo "$SLOT_REFUSAL_HINT"
+  fi
 fi
+echo ""
 
 # Exits 0, or 1 when Autosana did not start a requested test.
 exit_ok_unless_tests_not_started() {
@@ -1373,7 +1459,7 @@ fi
 # Polling configuration
 POLL_INTERVAL=15
 PRINTED_IDS_FILE=$(mktemp)
-trap "rm -f $PRINTED_IDS_FILE" EXIT
+trap 'rm -f "$PRINTED_IDS_FILE"; restart_runner_commands' EXIT
 
 # Initial poll to show all flow links upfront
 sleep 2
@@ -1425,6 +1511,7 @@ fi
 echo "⏳ Waiting for results..."
 echo ""
 
+SLOT_WAIT_SHOWN=false
 while true; do
   # kcov-ignore-start
   STATUS_RESPONSE=$(curl -s -X GET "$API_BASE_URL/api/v1/runs/status?batch_id=$BATCH_ID" \
@@ -1480,9 +1567,21 @@ while true; do
       REVIEW_SUMMARY=$(echo "$flow" | jq -r '.summary // empty')
       if [ -n "$REVIEW_SUMMARY" ]; then
         echo "      $REVIEW_SUMMARY"
+      elif [ "$FLOW_STATUS" = "skipped" ]; then
+        # Why the run never started, such as a full device limit or too few unmetered slots.
+        SKIP_REASON=$(echo "$flow" | jq -r '(.error_message | if type == "string" then . else "" end) | gsub("\r"; "\n") | split("\n")[0] // ""')
+        [ -z "$SKIP_REASON" ] || echo "      $SKIP_REASON"
       fi
     done
   done
+
+  # Say so when runs start waiting for a slot, and again only after a poll without the wait.
+  if echo "$STATUS_RESPONSE" | jq -e 'any(.run_groups[]?; .waiting_for? == "unmetered_slot")' >/dev/null 2>&1; then
+    [ "$SLOT_WAIT_SHOWN" = "true" ] || echo "⏳ Waiting for a free unmetered slot."
+    SLOT_WAIT_SHOWN=true
+  else
+    SLOT_WAIT_SHOWN=false
+  fi
 
   IS_COMPLETE=$(echo "$STATUS_RESPONSE" | jq -r '.is_complete')
   if [ "$IS_COMPLETE" = "true" ]; then
