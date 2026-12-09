@@ -51,6 +51,7 @@ _common_setup() {
     # uninitialized WEB_BROWSER like "develop" or "main" could otherwise
     # cause spurious failures across most tests.
     export WEB_BROWSER=""
+    export WEB_HEADED=""
 
     export INPUT_COMMIT_SHA="" INPUT_BRANCH_NAME="" INPUT_REPO_FULL_NAME=""
 

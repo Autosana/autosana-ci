@@ -111,6 +111,10 @@ inputs:
   web-browser:
     description: "[Web] Playwright engine to run on: chrome (default, real Google Chrome with proprietary codecs / DRM), chromium (bundled engine, no codecs / DRM), firefox, edge, or webkit (Safari's engine). Ignored for mobile platforms. Aliases accepted: msedge -> edge. Leave it out with device-image: the image sets the browser."
     required: false
+  web-headed:
+    description: "[Web] true or false (default false). true runs in a headed browser, so flows can see and click Chrome's own UI: native dialogs, extension popups and side panels, permission prompts. Chrome, Chromium and Edge only. Ignored for mobile platforms."
+    required: false
+    default: "false"
   dependencies:
     description: "[Web runs only] JSON array overriding the app's default extension loadout for this run. Omit to inherit defaults; use [] for none; entries may be app UUID strings or {\"app_id\":\"...\",\"app_build_id\":\"...\"} pins. Not supported with suite-keys, folder-paths, mobile, or Chrome extension uploads."
     required: false
@@ -177,6 +181,7 @@ runs:
         FOLDER_IDS: ${{ inputs.folder-ids }}
         FOLDER_PATHS: ${{ inputs.folder-paths }}
         WEB_BROWSER: ${{ inputs.web-browser }}
+        WEB_HEADED: ${{ inputs.web-headed }}
         DEPENDENCIES: ${{ inputs.dependencies }}
         MAX_CONCURRENCY: ${{ inputs.max-concurrency }}
         PRIORITY: ${{ inputs.priority }}

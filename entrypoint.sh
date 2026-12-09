@@ -1259,6 +1259,25 @@ if [ "$PLATFORM" = "web" ] && [ -n "$WEB_BROWSER" ]; then
   esac
 fi
 
+# WEB_HEADED: web only, like WEB_BROWSER. Mobile ignores it with a warning;
+# web refuses anything but true/false. Only true is sent, so a default run
+# never sends `headed` and older backends never see an unknown field.
+WEB_HEADED_LOWER=$(echo "${WEB_HEADED:-false}" | tr '[:upper:]' '[:lower:]' | tr -d ' ')
+if [ "$PLATFORM" != "web" ]; then
+  if [ "$WEB_HEADED_LOWER" != "false" ] && [ -n "$WEB_HEADED_LOWER" ]; then
+    echo "⚠️  'web-headed' is web-only; ignoring '$WEB_HEADED' for platform '$PLATFORM'."
+  fi
+else
+  case "$WEB_HEADED_LOWER" in
+    true|false|"") ;;
+    *)
+      echo "❌ ERROR: Unsupported 'web-headed' value: '$WEB_HEADED'"
+      echo "   Allowed: true, false (default)"
+      exit 1
+      ;;
+  esac
+fi
+
 # Build the run-flows payload based on platform.
 # `web_browser` is only meaningful for web; we omit it for mobile so the
 # backend doesn't reject it as an extra field. Empty/unset WEB_BROWSER is
@@ -1272,6 +1291,7 @@ if [ "$PLATFORM" = "web" ]; then
     --arg environment "$ENVIRONMENT" \
     --arg variables "$VARIABLES" \
     --arg web_browser "$WEB_BROWSER" \
+    --arg web_headed "$WEB_HEADED_LOWER" \
     --arg device_image "$DEVICE_IMAGE_NAME" \
     --arg location "$LOCATION_CODE" \
     --arg locale "$LOCALE_CODE" \
@@ -1304,6 +1324,7 @@ if [ "$PLATFORM" = "web" ]; then
         elif $web_browser != ""
         then {web_browser: $web_browser}
         else {} end)
+     + (if $web_headed == "true" then {headed: true} else {} end)
      + (if $dependencies_provided == "true" then {dependencies: $dependencies} else {} end)
      + (if $location != "" then {location: $location} else {} end)
      + (if $locale != "" then {locale: $locale} else {} end)
