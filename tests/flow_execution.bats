@@ -357,8 +357,175 @@ setup() {
     run bash "$ENTRYPOINT"
 
     assert_failure
-    assert_output --partial "each device may only contain physical, model, os_version, match, private_device_id, and private_device_name"
+    assert_output --partial "each device may only contain physical, model, os_version, match, private_device_id, private_device_name, bundle_id, app_id, app_build_id, and platform, with valid values."
     refute_output --partial "Triggering flows"
+}
+
+@test "devices JSON without app fields sends today's request body" {
+    export FLOW_IDS="uuid-1"
+    export DEVICES='[{"private_device_id": " 3F1C2A4E-9B7D-4C1A-8E2F-0A1B2C3D4E5F "}, {"physical": true, "model": "Pixel 10 Pro", "os_version": "16", "match": {"model": "exact"}}]'
+    export MOCK_CURL_CAPTURE_DIR="$BATS_TEST_TMPDIR/devices-without-apps"
+    export MOCK_POLL_RESPONSE_FILE="$PROJECT_ROOT/tests/fixtures/poll_all_passed.json"
+
+    run bash "$ENTRYPOINT"
+
+    assert_success
+    run jq -e '. == {
+      bundle_id: "com.example.app",
+      platform: "android",
+      repo_full_name: "myorg/myrepo",
+      ref: "0123456789abcdef0123456789abcdef01234567",
+      flow_ids: ["uuid-1"],
+      suite_ids: [],
+      labels: [],
+      devices: [
+        {private_device_id: "3f1c2a4e-9b7d-4c1a-8e2f-0a1b2c3d4e5f"},
+        {physical: true, model: "Pixel 10 Pro", os_version: "16", match: {model: "exact"}}
+      ]
+    }' "$MOCK_CURL_CAPTURE_DIR/RUN_FLOWS.json"
+    assert_success
+}
+
+@test "devices JSON sends each device's app fields" {
+    export FLOW_IDS="uuid-1"
+    export DEVICES='[{"physical": false}, {"physical": false, "bundle_id": " com.example.rider ", "app_build_id": " 0A1B2C3D-0000-4000-8000-000000000001\t"}]'
+    export MOCK_CURL_CAPTURE_DIR="$BATS_TEST_TMPDIR/device-apps"
+    export MOCK_POLL_RESPONSE_FILE="$PROJECT_ROOT/tests/fixtures/poll_all_passed.json"
+
+    run bash "$ENTRYPOINT"
+
+    assert_success
+    run jq -e '
+      .devices[1] == {physical: false, bundle_id: "com.example.rider", app_build_id: "0a1b2c3d-0000-4000-8000-000000000001"}
+      and .devices[0] == {physical: false}
+    ' "$MOCK_CURL_CAPTURE_DIR/RUN_FLOWS.json"
+    assert_success
+}
+
+@test "devices JSON passes an app on Device 1 only through unchanged" {
+    export FLOW_IDS="uuid-1"
+    export DEVICES='[{"physical": false, "bundle_id": "com.example.rider"}, {"physical": false}]'
+    export MOCK_CURL_CAPTURE_DIR="$BATS_TEST_TMPDIR/device-1-app"
+    export MOCK_POLL_RESPONSE_FILE="$PROJECT_ROOT/tests/fixtures/poll_all_passed.json"
+
+    run bash "$ENTRYPOINT"
+
+    assert_success
+    run jq -e '.devices == [{physical: false, bundle_id: "com.example.rider"}, {physical: false}]' \
+        "$MOCK_CURL_CAPTURE_DIR/RUN_FLOWS.json"
+    assert_success
+}
+
+@test "devices JSON accepts a custom app_id on an entry" {
+    export FLOW_IDS="uuid-1"
+    export DEVICES='[{"physical": false}, {"physical": false, "app_id": " v7.12.0 "}]'
+    export MOCK_CURL_CAPTURE_DIR="$BATS_TEST_TMPDIR/device-custom-app-id"
+    export MOCK_POLL_RESPONSE_FILE="$PROJECT_ROOT/tests/fixtures/poll_all_passed.json"
+
+    run bash "$ENTRYPOINT"
+
+    assert_success
+    run jq -e '.devices[1] == {physical: false, app_id: "v7.12.0"}' "$MOCK_CURL_CAPTURE_DIR/RUN_FLOWS.json"
+    assert_success
+}
+
+@test "devices JSON rejects an app_build_id that is not a build ID" {
+    export FLOW_IDS="uuid-1"
+    export DEVICES='[{"physical": false}, {"physical": false, "bundle_id": "com.example.rider", "app_build_id": "build-42"}]'
+
+    run bash "$ENTRYPOINT"
+
+    assert_failure
+    assert_output --partial "app_build_id must be a build ID."
+    assert_output --partial "Find the build ID with the List App Builds API: GET /api/v1/apps/<app UUID>/builds."
+    refute_output --partial "Triggering flows"
+}
+
+@test "devices JSON rejects an app_build_id that is blank after trimming" {
+    export FLOW_IDS="uuid-1"
+    export DEVICES='[{"physical": false}, {"physical": false, "app_build_id": " \t "}]'
+
+    run bash "$ENTRYPOINT"
+
+    assert_failure
+    assert_output --partial "app_build_id must be a build ID."
+    refute_output --partial "Triggering flows"
+}
+
+@test "devices JSON refuses a non-string or null app field with the field list" {
+    export FLOW_IDS="uuid-1"
+    for field in bundle_id app_id app_build_id platform; do
+        for value in 7 null; do
+            export DEVICES="[{\"physical\": false}, {\"physical\": false, \"$field\": $value}]"
+
+            run bash "$ENTRYPOINT"
+
+            assert_failure
+            assert_output --partial "each device may only contain physical, model, os_version, match, private_device_id, private_device_name, bundle_id, app_id, app_build_id, and platform, with valid values."
+            refute_output --partial "jq:"
+            refute_output --partial "Triggering flows"
+        done
+    done
+}
+
+@test "devices JSON rejects a blank bundle_id" {
+    export FLOW_IDS="uuid-1"
+    export DEVICES='[{"physical": false}, {"physical": false, "bundle_id": "  "}]'
+
+    run bash "$ENTRYPOINT"
+
+    assert_failure
+    assert_output --partial "a device's bundle_id and app_id must not be blank."
+    refute_output --partial "Triggering flows"
+}
+
+@test "devices JSON rejects a blank app_id" {
+    export FLOW_IDS="uuid-1"
+    export DEVICES='[{"physical": false, "app_id": ""}, {"physical": false}]'
+
+    run bash "$ENTRYPOINT"
+
+    assert_failure
+    assert_output --partial "a device's bundle_id and app_id must not be blank."
+    refute_output --partial "Triggering flows"
+}
+
+@test "devices JSON rejects a non-string app_id" {
+    export FLOW_IDS="uuid-1"
+    export DEVICES='[{"physical": false}, {"physical": false, "app_id": 7}]'
+
+    run bash "$ENTRYPOINT"
+
+    assert_failure
+    assert_output --partial "bundle_id, app_id, app_build_id, and platform"
+    refute_output --partial "Triggering flows"
+}
+
+@test "devices JSON trims and lowercases platform and allows mixed real and virtual pairs" {
+    export FLOW_IDS="uuid-1"
+    export DEVICES='[{"physical": true, "model": "Pixel 9"}, {"physical": false, "bundle_id": "com.example.rider", "platform": " IOS "}]'
+    export MOCK_CURL_CAPTURE_DIR="$BATS_TEST_TMPDIR/device-platform-mixed"
+    export MOCK_POLL_RESPONSE_FILE="$PROJECT_ROOT/tests/fixtures/poll_all_passed.json"
+
+    run bash "$ENTRYPOINT"
+
+    assert_success
+    run jq -e '.devices == [{physical: true, model: "Pixel 9"}, {physical: false, bundle_id: "com.example.rider", platform: "ios"}]' \
+        "$MOCK_CURL_CAPTURE_DIR/RUN_FLOWS.json"
+    assert_success
+}
+
+@test "devices JSON rejects unsupported or blank device platforms" {
+    export FLOW_IDS="uuid-1"
+    for invalid in "web" "windows" "  "; do
+        export DEVICES="[{\"physical\": false}, {\"physical\": false, \"platform\": \"$invalid\"}]"
+
+        run bash "$ENTRYPOINT"
+
+        assert_failure
+        assert_output --partial 'platform must be "ios" or "android"'
+        refute_output --partial "Triggering flows"
+    done
 }
 
 @test "devices JSON rejects a blank model" {
@@ -753,9 +920,9 @@ setup() {
     export FLOW_IDS="uuid-1"
     export MOCK_CURL_BODY_RUN_FLOWS='{"batch_id":"batch-001","flow_run_count":1,"errors":["Your company has no mobile virtual slots. Send limit_to_unmetered_slots false to pay for device time.",{"message":"Second refusal."}]}'
     run bash "$ENTRYPOINT"
-    assert_success
-    assert_line "⚠️  Your company has no mobile virtual slots. Send limit_to_unmetered_slots false to pay for device time."
-    assert_line "⚠️  Second refusal."
+    assert_failure 1
+    assert_line "   - Your company has no mobile virtual slots. Send limit_to_unmetered_slots false to pay for device time."
+    assert_line "   - Second refusal."
 }
 
 @test "run-flows 200 without errors prints nothing new" {
@@ -765,6 +932,7 @@ setup() {
         run bash "$ENTRYPOINT"
         assert_success
         refute_output --partial "⚠️"
+        refute_output --partial "did not start"
     done
 }
 
@@ -772,10 +940,9 @@ setup() {
     export FLOW_IDS="uuid-1"
     export MOCK_CURL_BODY_RUN_FLOWS='{"batch_id":"batch-001","flow_run_count":1,"errors":["Refused.\n::error::injected","Also refused.\r::warning::injected"]}'
     run bash "$ENTRYPOINT"
-    assert_success
-    assert_line "⚠️  Refused."
-    assert_line "⚠️  Also refused."
-    refute_output --partial "injected"
+    assert_failure 1
+    assert_line "   - Refused. ::error::injected"
+    assert_line "   - Also refused. ::warning::injected"
     refute_line --regexp '^::'
 }
 
@@ -783,8 +950,8 @@ setup() {
     export FLOW_IDS="uuid-1"
     export MOCK_CURL_BODY_RUN_FLOWS='{"batch_id":"batch-001","flow_run_count":1,"errors":["##[add-mask]secret"]}'
     run bash "$ENTRYPOINT"
-    assert_success
-    assert_line "⚠️  # #[add-mask]secret"
+    assert_failure 1
+    assert_line "   - # #[add-mask]secret"
     refute_output --partial "##["
 }
 
@@ -793,9 +960,9 @@ setup() {
     export WAIT="false"
     export MOCK_CURL_BODY_RUN_FLOWS='{"batch_id":"batch-001","flow_run_count":1,"errors":["First refusal.","Second refusal."]}'
     run bash "$ENTRYPOINT"
-    assert_success
-    assert_line "⚠️  First refusal."
-    assert_line "⚠️  Second refusal."
+    assert_failure 1
+    assert_line "   - First refusal."
+    assert_line "   - Second refusal."
     assert_output --partial "Not waiting for results"
 }
 

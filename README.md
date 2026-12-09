@@ -79,14 +79,14 @@ Shared optional inputs:
 - `max-concurrency`: A whole number from 1 to 1000. Of the tests the step starts, at most this many run concurrently, and the rest wait their turn, so a capped run takes longer. For this run it overrides each suite's saved limit, and it applies when any flow, suite, folder, or label selector triggers tests. Runs that an upload starts through an automation use the limit saved on that automation.
 - `priority`: Whole number from 1 to 100 (default 50). Higher priority starts first when your workspace's tests wait. Needs a flow, suite, folder, or label selector. See [Run priority](https://docs.autosana.ai/suites#run-priority).
 - `limit-to-unmetered-slots`: `true` or `false`. `true`: the tests this step starts use only your company's unmetered slots and pay no device time. They wait when no slot is free. Set `timeout-minutes` on the job to stop the step sooner. Canceling the job does not cancel the Autosana runs. `false`: the tests may pay for device time. Omitted: your company's setting applies. Applies when an ID, key, folder, or label selector triggers tests. Runs that an upload starts through an automation follow your company's setting.
-- `wait`: Whether to wait for triggered flows to finish and gate the job on their result. Defaults to `true`. Set to `false` to trigger the flows, print their run links, and exit immediately without blocking CI (fire-and-forget). Applies when any flow, suite, folder, or label selector triggers tests.
+- `wait`: Whether to wait for triggered flows to finish and gate the job on their result. Defaults to `true`. Set to `false` to trigger the flows, print their run links, and exit immediately without blocking CI (fire-and-forget). Applies when any flow, suite, folder, or label selector triggers tests. With either value, the step fails when Autosana does not start a requested test or suite. Snoozed tests do not count.
 - `enable-ios-keychain-access-group-remapping`: iOS `.ipa` only. Persist whether future IPA uploads should remap Team-ID-prefixed keychain access groups after cloud re-signing. Omit it to inherit the app's saved preference.
 - `physical-device`: Mobile runs only. Set to `true` to run on real hardware. Defaults to `false`.
 - `device-model`: Mobile runs only. Model from the Autosana device catalog, such as `Pixel 10 Pro`, or `latest`. Two-device flows use it for both devices.
 - `os-version`: Mobile runs only. OS version supported by the selected model, such as `17`, or `latest`. Two-device flows use it for both devices.
 - `model-match`: Real-device runs only. `similar` (default) lets a busy pinned `device-model` fall back to a similar free model; `exact` keeps that model.
 - `os-version-match`: Real-device runs only. `similar` (default) lets a busy pinned `os-version` fall back to a nearby version; `exact` keeps that version. With nothing acceptable free, runs wait up to 5 minutes, then fail.
-- `devices`: Mobile runs only. JSON array of exactly two ordered device selections, used instead of the device inputs above to choose each device of a two-device flow. One-device flows in the same run use the first entry. An entry can name one of your private devices with `private_device_id` or `private_device_name`.
+- `devices`: Mobile runs only. JSON array of exactly two ordered device selections, used instead of the device inputs above to choose each device of a two-device flow. Entries can mix physical and virtual devices (including pairing a private device with a simulator or emulator). One-device flows in the same run use the first entry and run the step's app. An entry can name one of your private devices with `private_device_id` or `private_device_name`. An entry can also run another app, named with `bundle_id`, `app_id`, and/or `platform` (`ios` or `android`), and pin a build with `app_build_id`. See [Run a different app on each device](#run-a-different-app-on-each-device).
 - `private-device`: Mobile runs only. ID or name of one of your private devices (your own phones). Runs the triggered flows on that phone. Implies `physical-device: true`. See [Run on a private device](#run-on-a-private-device).
 - `device-image`: Android and web runs. Name of a device image to run on: an Android emulator or a browser your workspace saved with apps or extensions installed and accounts signed in. Flows triggered by this step start on a fresh copy of it. See [Run on a device image](#run-on-a-device-image).
 
@@ -166,7 +166,8 @@ To choose each device of a two-device flow, pass an ordered JSON array through
 `devices` instead. Each entry supports `physical`, `model`, `os_version`, and `match` (for example `{"os_version": "exact"}`).
 An entry can instead name a private device with `private_device_id` or
 `private_device_name` (see [Run on a private device](#run-on-a-private-device)).
-One-device flows in the same run use the first entry. Do not combine `devices`
+One-device flows in the same run use the first entry and run the step's app.
+Do not combine `devices`
 with `physical-device`, `device-model`, `os-version`, `model-match`, or `os-version-match`.
 
 ```yaml
@@ -186,6 +187,51 @@ with `physical-device`, `device-model`, `os-version`, `model-match`, or `os-vers
 
 Use `[{"physical": false}, {"physical": false}]` for two rolling Latest
 virtual devices.
+
+### Run a different app on each device
+
+Each device of a two-device flow runs the step's app (`bundle-id`), unless the
+device's `devices` entry names another app with `bundle_id`, `app_id`, and/or
+`platform` (`"ios"` or `"android"`). `app_id` takes an app UUID or a custom app
+ID. Set `platform` to `"ios"` or `"android"` when pairing across operating systems
+by `bundle_id`, or when targeting the single app for the other mobile OS in the
+same environment. The other app must use the same environment as the step's app,
+and web apps cannot be mixed with mobile devices. Entries in a pair can also mix
+physical or private devices with virtual simulators or emulators.
+
+Without `app_build_id`, the device runs the other app's build from this commit
+(see [Commit detection](#commit-detection-and-trusted-checkouts)), never an
+older build. Upload that build before the step that runs tests, as in the
+example below. When the apps build in separate jobs, run the tests in a job
+that `needs:` both build jobs. A step with or without `build-path` waits up to
+10 minutes for the other app's build. The wait cannot cover an app that nobody
+has uploaded yet when the entry names that app with `app_id` alone. Name a new
+app with `bundle_id` (and `platform` when cross-OS) instead.
+
+To run a build from another commit or repository, set `app_build_id` to that
+build's ID. Find the ID with
+[List App Builds](https://docs.autosana.ai/api-apps#list-app-builds).
+
+```yaml
+- uses: autosana/autosana-ci@main # upload the Android rider app, run no tests
+  with:
+    api-key: ${{ secrets.AUTOSANA_KEY }}
+    platform: android
+    bundle-id: com.example.rider
+    build-path: build/app-release.apk
+- uses: autosana/autosana-ci@main # iOS driver (private phone) + Android rider (emulator)
+  with:
+    api-key: ${{ secrets.AUTOSANA_KEY }}
+    platform: ios
+    bundle-id: com.example.driver
+    build-path: build/Driver.ipa
+    labels: "ride-share"
+    devices: |
+      [
+        {"private_device_name": "QA iPhone"},
+        {"physical": false, "bundle_id": "com.example.rider", "platform": "android"}
+      ]
+```
 
 ### Run on a private device
 
@@ -224,8 +270,9 @@ use it. Name a private device in a `devices` entry instead, with
 `private_device_id` (best in CI) or `private_device_name` (matched without regard
 to case, up to 100 characters). Set only one of them in an entry, and no
 `model`, `os_version`, or `match`. Leave out `physical` or set it to `true`. The
-other entry can be another private device or a shared real device
-(`"physical": true`), but not the same device:
+other entry can be another private device, a shared real device
+(`"physical": true`), or a simulator or emulator (including on the other mobile
+OS), but not the same device:
 
 ```yaml
     devices: |
@@ -291,9 +338,11 @@ By default, when you pass a flow, suite, or label selector, the action waits for
     wait: false
 ```
 
+With either `wait` value, the step fails when Autosana does not start a requested test or suite. Snoozed tests do not count. The log lists each reason.
+
 ### Snoozed tests
 
-Tests with the `snoozed` label are skipped, unless the run names only that one test (a single `flow-ids` or `flow-keys` entry and no other selector). The action lists each skipped one as `SNOOZED` and does not count it as a failure. A run whose tests are all snoozed passes with `0 ran, all N snoozed`.
+Tests with the `snoozed` label are skipped, unless the run names only that one test (a single `flow-ids` or `flow-keys` entry and no other selector). The action lists each skipped one as `SNOOZED` and does not count it as a failure. A run whose tests are all snoozed passes with `0 ran, all N snoozed`. The step still fails when Autosana does not start another requested test or suite ([Fire-and-forget runs](#fire-and-forget-runs)).
 
 ### Run tests without uploading
 

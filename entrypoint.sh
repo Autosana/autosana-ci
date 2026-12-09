@@ -467,6 +467,10 @@ else
   COMMIT_SHA="${GITHUB_SHA:-}"
   COMMIT_SOURCE="GITHUB_SHA fallback"
 fi
+# The backend lowercases a full-SHA ref, so uploads must store the same form.
+if [[ "$COMMIT_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
+  COMMIT_SHA=$(printf '%s' "$COMMIT_SHA" | tr 'A-F' 'a-f')
+fi
 BRANCH_NAME="${INPUT_BRANCH_NAME:-${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}}"
 REPO_FULL_NAME="${INPUT_REPO_FULL_NAME:-${GITHUB_REPOSITORY:-}}"
 
@@ -941,7 +945,7 @@ echo ""
 
 # Normalize the wait flag. Default is "true" (block on results and gate the
 # job) to preserve the existing contract. "false" means fire-and-forget:
-# trigger the flows, print their links, and exit 0 without polling so CI
+# trigger the flows, print their links, and exit without polling so CI
 # isn't held open while tests run on Autosana.
 #
 # Validate up front (like web-browser above) instead of treating anything
@@ -968,6 +972,7 @@ DEVICE_MODEL_IS_LATEST="false"
 OS_VERSION_IS_LATEST="false"
 DEVICES_PROVIDED="false"
 DEVICES_JSON="[]"
+DEVICE_APP_NEEDS_COMMIT_BUILD="false"
 if [ -n "$(echo "$DEVICES" | tr -d '[:space:]')" ]; then
   DEVICES_PROVIDED="true"
   if echo "$PLATFORM" | grep -qE '^(android|ios)$'; then
@@ -982,7 +987,7 @@ if [ -n "$(echo "$DEVICES" | tr -d '[:space:]')" ]; then
     # kcov-ignore-start
     if ! echo "$DEVICES_JSON" | jq -e '
       all(.[];
-        ((keys_unsorted - ["physical", "model", "os_version", "match", "private_device_id", "private_device_name"]) | length == 0)
+        ((keys_unsorted - ["physical", "model", "os_version", "match", "private_device_id", "private_device_name", "bundle_id", "app_id", "app_build_id", "platform"]) | length == 0)
         and ((has("physical") | not) or ((.physical | type) == "boolean"))
         and ((has("match") | not) or .match == null or (
           (.match | type) == "object"
@@ -993,10 +998,17 @@ if [ -n "$(echo "$DEVICES" | tr -d '[:space:]')" ]; then
         and ((has("os_version") | not) or .os_version == null or ((.os_version | type) == "string"))
         and ((has("private_device_id") | not) or ((.private_device_id | type) == "string"))
         and ((has("private_device_name") | not) or ((.private_device_name | type) == "string"))
+        and ((has("bundle_id") | not) or ((.bundle_id | type) == "string"))
+        and ((has("app_id") | not) or ((.app_id | type) == "string"))
+        and ((has("app_build_id") | not) or ((.app_build_id | type) == "string"))
+        and ((has("platform") | not) or ((.platform | type) == "string"))
       )
     ' >/dev/null; then
     # kcov-ignore-end
-      echo "❌ ERROR: each device may only contain physical, model, os_version, match, private_device_id, and private_device_name ({\"model\": ..., \"os_version\": ...} for match, each \"similar\" or \"exact\", lowercase) with valid values."
+      echo "❌ ERROR: each device may only contain physical, model, os_version, match, private_device_id, private_device_name, bundle_id, app_id, app_build_id, and platform, with valid values."
+      echo "   Set physical to true or false."
+      echo "   Set match to {\"model\": ..., \"os_version\": ...}, each \"similar\" or \"exact\", lowercase."
+      echo "   Set every other field to a string."
       exit 1
     fi
     # kcov-ignore-start
@@ -1004,6 +1016,10 @@ if [ -n "$(echo "$DEVICES" | tr -d '[:space:]')" ]; then
       map(
         if has("private_device_id") then .private_device_id |= (gsub("^\\s+|\\s+$"; "") | ascii_downcase) else . end
         | if has("private_device_name") then .private_device_name |= gsub("^\\s+|\\s+$"; "") else . end
+        | if has("bundle_id") then .bundle_id |= gsub("^\\s+|\\s+$"; "") else . end
+        | if has("app_id") then .app_id |= gsub("^\\s+|\\s+$"; "") else . end
+        | if has("app_build_id") then .app_build_id |= (gsub("^\\s+|\\s+$"; "") | ascii_downcase) else . end
+        | if has("platform") then .platform |= (gsub("^\\s+|\\s+$"; "") | ascii_downcase) else . end
       )
     ')
     # kcov-ignore-end
@@ -1070,15 +1086,29 @@ if [ -n "$(echo "$DEVICES" | tr -d '[:space:]')" ]; then
         echo "   Private devices do not support a run location yet. Remove 'location' from this step."
         exit 1
       fi
-      # kcov-ignore-start
-      if ! echo "$DEVICES_JSON" | jq -e '
-        all(.[] | select((has("private_device_id") or has("private_device_name")) | not); .physical == true)
-      ' >/dev/null; then
-      # kcov-ignore-end
-        echo "❌ ERROR: A private device can only be paired with another private device or a shared real device."
-        echo "   Set \"physical\": true on the other devices entry."
-        exit 1
-      fi
+    fi
+    if ! echo "$DEVICES_JSON" | jq -e 'all(.[]; all(.bundle_id, .app_id; . == null or length > 0))' >/dev/null; then
+      echo "❌ ERROR: a device's bundle_id and app_id must not be blank."
+      echo "   Remove the blank field from that devices entry, or fill in the value."
+      exit 1
+    fi
+    if ! echo "$DEVICES_JSON" | jq -e 'all(.[] | select(has("platform")); .platform == "ios" or .platform == "android")' >/dev/null; then
+      echo "❌ ERROR: a device's platform must be \"ios\" or \"android\" (web apps cannot be mixed with mobile devices)."
+      echo "   Set platform to \"ios\" or \"android\", or remove it from that devices entry."
+      exit 1
+    fi
+    # kcov-ignore-start
+    if ! echo "$DEVICES_JSON" | jq -e '
+      all(.[] | select(has("app_build_id"));
+        .app_build_id | test("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"))
+    ' >/dev/null; then
+    # kcov-ignore-end
+      echo "❌ ERROR: app_build_id must be a build ID."
+      echo "   Find the build ID with the List App Builds API: GET /api/v1/apps/<app UUID>/builds."
+      exit 1
+    fi
+    if echo "$DEVICES_JSON" | jq -e 'any(.[]; (has("bundle_id") or has("app_id") or has("platform")) and (has("app_build_id") | not))' >/dev/null; then
+      DEVICE_APP_NEEDS_COMMIT_BUILD="true"
     fi
     if ! echo "$DEVICES_JSON" | jq -e '
       all(.[];
@@ -1355,7 +1385,7 @@ echo "   Request Payload:"
 echo "$RUN_PAYLOAD" | _redact_payload | jq '.'
 echo ""
 
-# Another job of the same workflow may still be uploading this commit's build.
+# Another job may still be uploading a build this run needs at this commit.
 # Retry only the 404s the backend tags as build_not_found.
 BUILD_WAIT_INTERVAL=15
 BUILD_WAIT_ATTEMPTS=40
@@ -1376,17 +1406,31 @@ while true; do
   JSON_RESPONSE=$(echo "$RESPONSE" | head -n 1)
   HTTP_STATUS=$(echo "$RESPONSE" | grep "HTTP Status:" | cut -d' ' -f3)
 
-  if [ "$PLATFORM" = "web" ] || [ -n "$BUILD_PATH" ] || [ "$HTTP_STATUS" != "404" ] \
+  if [ "$PLATFORM" = "web" ] || [ "$HTTP_STATUS" != "404" ] \
+    || { [ -n "$BUILD_PATH" ] && [ "$DEVICE_APP_NEEDS_COMMIT_BUILD" != "true" ]; } \
     || ! tr -d '\r' < "$RUN_HEADERS_FILE" | grep -qix 'x-autosana-error: build_not_found'; then
     break
   fi
   if [ "$attempt" -ge "$BUILD_WAIT_ATTEMPTS" ]; then
-    echo "❌ ERROR: No build for commit $COMMIT_SHA after $((BUILD_WAIT_ATTEMPTS * BUILD_WAIT_INTERVAL / 60)) minutes."
-    echo "   Upload one with build-path in this job or another job of this workflow."
+    BUILD_WAIT_MINUTES=$((BUILD_WAIT_ATTEMPTS * BUILD_WAIT_INTERVAL / 60))
+    if [ -n "$BUILD_PATH" ]; then
+      echo "❌ ERROR: After $BUILD_WAIT_MINUTES minutes, a devices entry's app still has no build at commit $COMMIT_SHA."
+    else
+      echo "❌ ERROR: No build for commit $COMMIT_SHA after $BUILD_WAIT_MINUTES minutes."
+      echo "   Upload one with build-path in this job or another job of this workflow."
+    fi
+    if [ "$DEVICE_APP_NEEDS_COMMIT_BUILD" = "true" ]; then
+      echo "   A devices entry that names another app needs that app's build at this commit, or an app_build_id."
+    fi
     echo "   Response: $JSON_RESPONSE"
     exit 1
   fi
-  echo "⏳ Waiting for the $PLATFORM build of $BUNDLE_ID at commit $COMMIT_SHA (attempt $attempt/$BUILD_WAIT_ATTEMPTS)..."
+  if [ "$DEVICE_APP_NEEDS_COMMIT_BUILD" = "true" ]; then
+    WAIT_REASON=$(echo "$JSON_RESPONSE" | jq -r '.detail | strings | gsub("[\\r\\n]+"; " ")' 2>/dev/null || true)
+    printf '⏳ Waiting for a build at commit %s (attempt %s/%s)%s\n' "$COMMIT_SHA" "$attempt" "$BUILD_WAIT_ATTEMPTS" "${WAIT_REASON:+: $WAIT_REASON}"
+  else
+    echo "⏳ Waiting for the $PLATFORM build of $BUNDLE_ID at commit $COMMIT_SHA (attempt $attempt/$BUILD_WAIT_ATTEMPTS)..."
+  fi
   attempt=$((attempt + 1))
   sleep "$BUILD_WAIT_INTERVAL"
 done
@@ -1424,14 +1468,33 @@ else
 fi
 echo "   Batch ID: $BATCH_ID"
 
-# First line of each server error; the ⚠️ prefix and the ##[ rewrite stop runner commands.
-echo "$JSON_RESPONSE" | jq -r '.errors[]? | (if type == "string" then . elif type == "object" and (.message | type) == "string" then .message else tojson end) | gsub("\r"; "\n") | (split("\n")[0] // "") | gsub("##\\["; "# #[") | select(length > 0)' 2>/dev/null | while IFS= read -r refusal; do
-  echo "⚠️  $refusal"
-done
-if is_slot_refusal "$JSON_RESPONSE"; then
-  echo "$SLOT_REFUSAL_HINT"
+# A 200 can still carry reasons why some requested tests did not start.
+NOT_STARTED_COUNT=$(echo "$JSON_RESPONSE" | jq '.errors | if type == "array" then length else 0 end')
+if [ "$NOT_STARTED_COUNT" -gt 0 ]; then
+  echo "❌ ERROR: Autosana did not start $NOT_STARTED_COUNT requested test(s) or suite(s):"
+  # kcov-ignore-start
+  echo "$JSON_RESPONSE" | jq -r '
+    .errors[]
+    | (if type == "string" then . elif type == "object" and (.message | type) == "string" then .message else tojson end)
+    | gsub("[\\r\\n]+"; " ")
+    | gsub("##\\["; "# #[")
+    | "   - " + .
+  '
+  # kcov-ignore-end
+  if is_slot_refusal "$JSON_RESPONSE"; then
+    echo "$SLOT_REFUSAL_HINT"
+  fi
 fi
 echo ""
+
+# Exits 0, or 1 when Autosana did not start a requested test.
+exit_ok_unless_tests_not_started() {
+  if [ "$NOT_STARTED_COUNT" -gt 0 ]; then
+    echo "❌ ERROR: This step fails because Autosana did not start $NOT_STARTED_COUNT requested test(s) or suite(s)."
+    exit 1
+  fi
+  exit 0
+}
 
 # Publish before polling so failed or interrupted tests still expose their batch.
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
@@ -1471,12 +1534,12 @@ if echo "$INIT_RESPONSE" | jq empty 2>/dev/null; then
 fi
 
 # Fire-and-forget: flows are triggered and running on Autosana. Don't block
-# the CI job on results — exit 0 now.
+# the CI job on results.
 if [ "$WAIT_LOWER" = "false" ]; then
   echo "🏃 Not waiting for results (wait: false)."
   if [ "$FLOW_RUN_COUNT" = "0" ] && [ "$SNOOZED_FLOW_COUNT" != "0" ]; then
     echo "✅ 0 ran, all $SNOOZED_FLOW_COUNT snoozed."
-    exit 0
+    exit_ok_unless_tests_not_started
   fi
   # Only point at "the links above" when we actually printed them. The
   # initial status GET is best-effort (it can fail on a transient blip),
@@ -1487,7 +1550,7 @@ if [ "$WAIT_LOWER" = "false" ]; then
   else
     echo "   $FLOW_RUN_COUNT flow(s) are running on Autosana — track them in the dashboard (batch $BATCH_ID)."
   fi
-  exit 0
+  exit_ok_unless_tests_not_started
 fi
 
 echo "⏳ Waiting for results..."
@@ -1628,10 +1691,10 @@ SNOOZED_NOTE=""
 [ "$SNOOZED" -gt 0 ] && SNOOZED_NOTE=" ($SNOOZED snoozed)"
 if [ "$TOTAL" -gt 0 ] && [ "$PASSED" -eq "$TOTAL" ]; then
   echo "✅ All flows passed ($PASSED/$TOTAL)$SNOOZED_NOTE."
-  exit 0
+  exit_ok_unless_tests_not_started
 elif [ "$TOTAL" -eq 0 ] && [ "$PASSED" -eq 0 ] && [ "$SNOOZED" -gt 0 ]; then
   echo "✅ 0 ran, all $SNOOZED snoozed."
-  exit 0
+  exit_ok_unless_tests_not_started
 elif [ "$TOTAL" -eq 0 ] && [ "$PASSED" -eq 0 ]; then
   echo "❌ No flows ran (TOTAL=$TOTAL). Refusing to report success."
 else
