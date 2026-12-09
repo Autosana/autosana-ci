@@ -59,7 +59,33 @@ _assert_run_request() {
     run bash "$ENTRYPOINT"
 
     assert_failure
-    assert_output --partial "Unsupported 'web-headed' value: 'yes'"
+    assert_output --partial "'web-headed' must be true or false"
+    refute_output --partial "Web URL registered successfully"
+}
+
+@test "web: firefox and webkit fail before registering" {
+    _use_web
+    export WEB_HEADED="true"
+    for browser in firefox WebKit; do
+        export WEB_BROWSER="$browser"
+
+        run bash "$ENTRYPOINT"
+
+        assert_failure
+        assert_output --partial "'web-headed' works with chrome, chromium, and edge, not '$browser'"
+        refute_output --partial "Web URL registered successfully"
+    done
+}
+
+@test "web: true without a test selector warns that it is ignored" {
+    _use_web
+    export FLOW_IDS=""
+    export WEB_HEADED="true"
+
+    run bash "$ENTRYPOINT"
+
+    assert_success
+    assert_output --partial "'web-headed' applies only when tests are selected"
 }
 
 @test "android: true is ignored with a warning and never sent" {

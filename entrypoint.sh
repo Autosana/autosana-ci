@@ -442,6 +442,36 @@ if [ -n "$LIMIT_TO_UNMETERED_SLOTS_VALUE" ]; then
   fi
 fi
 
+# Headed browser (web only, like web-browser). Mobile ignores it with a warning.
+# Only true is sent, so older backends never see an unknown `headed` field.
+WEB_HEADED_LOWER=$(printf '%s' "${WEB_HEADED:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
+if [ "$PLATFORM" != "web" ]; then
+  if [ "$WEB_HEADED_LOWER" = "true" ]; then
+    echo "⚠️  'web-headed' is web-only; ignoring it for platform '$PLATFORM'."
+  fi
+  WEB_HEADED_LOWER=""
+else
+  case "$WEB_HEADED_LOWER" in
+    true|false|"") ;;
+    *)
+      echo "❌ ERROR: 'web-headed' must be true or false."
+      echo "   Provided: '$WEB_HEADED'"
+      exit 1
+      ;;
+  esac
+  if [ "$WEB_HEADED_LOWER" = "true" ]; then
+    case "$(printf '%s' "$WEB_BROWSER" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in
+      firefox|webkit)
+        echo "❌ ERROR: 'web-headed' works with chrome, chromium, and edge, not '$WEB_BROWSER'."
+        exit 1
+        ;;
+    esac
+    if ! has_test_selector; then
+      echo "⚠️  'web-headed' applies only when tests are selected; ignoring it because no flow, suite, folder, or label is selected."
+    fi
+  fi
+fi
+
 # A deployment can target a different commit from the trusted workflow checkout.
 # Keep checkout-based detection for other events (including intentional custom refs).
 PR_HEAD_SHA=$(jq -r '.pull_request.head.sha // empty' "${GITHUB_EVENT_PATH:-}" 2>/dev/null || true)
@@ -1254,25 +1284,6 @@ if [ "$PLATFORM" = "web" ] && [ -n "$WEB_BROWSER" ]; then
       echo "❌ ERROR: Unsupported 'web-browser' value: '$WEB_BROWSER'"
       echo "   Allowed: chrome (default), chromium, firefox, edge, webkit"
       echo "   Aliases: msedge -> edge"
-      exit 1
-      ;;
-  esac
-fi
-
-# WEB_HEADED: web only, like WEB_BROWSER. Mobile ignores it with a warning;
-# web refuses anything but true/false. Only true is sent, so a default run
-# never sends `headed` and older backends never see an unknown field.
-WEB_HEADED_LOWER=$(echo "${WEB_HEADED:-false}" | tr '[:upper:]' '[:lower:]' | tr -d ' ')
-if [ "$PLATFORM" != "web" ]; then
-  if [ "$WEB_HEADED_LOWER" != "false" ] && [ -n "$WEB_HEADED_LOWER" ]; then
-    echo "⚠️  'web-headed' is web-only; ignoring '$WEB_HEADED' for platform '$PLATFORM'."
-  fi
-else
-  case "$WEB_HEADED_LOWER" in
-    true|false|"") ;;
-    *)
-      echo "❌ ERROR: Unsupported 'web-headed' value: '$WEB_HEADED'"
-      echo "   Allowed: true, false (default)"
       exit 1
       ;;
   esac
