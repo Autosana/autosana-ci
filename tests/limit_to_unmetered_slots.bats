@@ -224,8 +224,8 @@ _poll_sequence() {
 
     run bash "$ENTRYPOINT"
 
-    assert_success
-    assert_line "⚠️  $SLOT_SENTENCE"
+    assert_failure 1
+    assert_line "   - $SLOT_SENTENCE"
     [ "$(_count_lines "$STEP_INPUT_LINE")" -eq 1 ]
 }
 
@@ -233,12 +233,12 @@ _poll_sequence() {
     export LIMIT_TO_UNMETERED_SLOTS="true"
     export MOCK_CURL_BODY_RUN_FLOWS='{"batch_id":"batch-001","flow_run_count":1,"errors":["'"$SLOT_SENTENCE"'","'"$SLOT_SENTENCE"'","Failed to create flow run for suite-1"]}'
     run bash "$ENTRYPOINT"
-    assert_success
+    assert_failure 1
     [ "$(_count_lines "$STEP_INPUT_LINE")" -eq 1 ]
 
     export MOCK_CURL_BODY_RUN_FLOWS='{"batch_id":"batch-001","flow_run_count":1,"errors":["Failed to create flow run for suite-1"]}'
     run bash "$ENTRYPOINT"
-    assert_success
+    assert_failure 1
     [ "$(_count_matches "limit-to-unmetered-slots")" -eq 0 ]
 
     for status_and_body in \
