@@ -182,3 +182,6 @@ runs:
         PRIORITY: ${{ inputs.priority }}
         LIMIT_TO_UNMETERED_SLOTS: ${{ inputs.limit-to-unmetered-slots }}
         WAIT: ${{ inputs.wait }}
+branding:
+  icon: "check-circle"
+  color: "blue"
