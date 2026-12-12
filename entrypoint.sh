@@ -1537,6 +1537,10 @@ fi
 # the CI job on results.
 if [ "$WAIT_LOWER" = "false" ]; then
   echo "🏃 Not waiting for results (wait: false)."
+  # Results are not known yet: report "triggered" and leave the rest empty.
+  if [ -n "${GITHUB_OUTPUT:-}" ]; then
+    printf 'status=triggered\npassed-count=\nfailed-count=\nskipped-count=\ntotal-count=\nresults-path=\n' >> "$GITHUB_OUTPUT"
+  fi
   if [ "$FLOW_RUN_COUNT" = "0" ] && [ "$SNOOZED_FLOW_COUNT" != "0" ]; then
     echo "✅ 0 ran, all $SNOOZED_FLOW_COUNT snoozed."
     exit_ok_unless_tests_not_started
@@ -1652,6 +1656,31 @@ ERROR_COUNT=$(echo "$STATUS_RESPONSE" | jq -r '.summary.error_flows // 0')
 TERMINATED=$(echo "$STATUS_RESPONSE" | jq -r '.summary.terminated_flows // 0')
 SKIPPED=$(echo "$STATUS_RESPONSE" | jq -r '.summary.skipped_flows // 0')
 SNOOZED=$(echo "$STATUS_RESPONSE" | jq -r '.summary.snoozed_flows // 0')
+
+# Save the final status response for later steps. It is never printed: it can
+# hold flow summaries written by the test agent.
+RESULTS_PATH="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/autosana-results-${BATCH_ID//[^A-Za-z0-9_-]/_}.json"
+if ! printf '%s\n' "$STATUS_RESPONSE" > "$RESULTS_PATH" 2>/dev/null; then
+  RESULTS_PATH=""
+fi
+
+# Publish the outcome on exit so every branch below is covered without
+# changing its exit code. $1 is the exit code of this script.
+# shellcheck disable=SC2317  # only called from the EXIT trap below
+_publish_outputs() {
+  local exit_code="$1" result_status="passed"
+  [ -n "${GITHUB_OUTPUT:-}" ] || return 0
+  if [ "$exit_code" -ne 0 ]; then
+    if [ "$ERROR_COUNT" -gt 0 ] && [ "$FAILED" -eq 0 ]; then
+      result_status="error"
+    else
+      result_status="failed"
+    fi
+  fi
+  printf 'status=%s\npassed-count=%s\nfailed-count=%s\nskipped-count=%s\ntotal-count=%s\nresults-path=%s\n' \
+    "$result_status" "$PASSED" "$FAILED" "$SKIPPED" "$TOTAL" "$RESULTS_PATH" >> "$GITHUB_OUTPUT" || true
+}
+trap '_publish_outputs "$?"; rm -f "$PRINTED_IDS_FILE"' EXIT
 
 echo "   Suites:  $PASSED_GROUPS/$TOTAL_GROUPS passed"
 echo "   Flows:   $PASSED/$TOTAL passed"
