@@ -254,11 +254,13 @@ setup() {
 
 @test "no build-path warns about upload-only inputs it ignores" {
     export APP_NAME="My App"
+    export ENABLE_IOS_RESIGNING_COMPATIBILITY="true"
     export ENABLE_IOS_KEYCHAIN_ACCESS_GROUP_REMAPPING="true"
 
     run bash "$ENTRYPOINT"
 
     assert_success
     assert_output --partial "'name' applies only to uploads"
+    assert_output --partial "'enable-ios-resigning-compatibility' applies only to uploads"
     assert_output --partial "'enable-ios-keychain-access-group-remapping' applies only to uploads"
 }

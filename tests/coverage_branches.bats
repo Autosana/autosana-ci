@@ -107,7 +107,19 @@ _mock_jq_discovery() {
     assert_output --partial "⚠️  confirm warning"
 }
 
-@test "ios ipa rejects an invalid keychain remapping value" {
+@test "ios ipa rejects an invalid resigning compatibility value" {
+    export PLATFORM="ios"
+    export BUILD_PATH="$PROJECT_ROOT/tests/fixtures/dummy.ipa"
+    export ENABLE_IOS_RESIGNING_COMPATIBILITY="sometimes"
+
+    run bash "$ENTRYPOINT"
+
+    assert_failure
+    assert_output --partial "enable-ios-resigning-compatibility must be true or false"
+    refute_output --partial '"enable_ios_resigning_compatibility"'
+}
+
+@test "ios ipa rejects an invalid deprecated keychain remapping value" {
     export PLATFORM="ios"
     export BUILD_PATH="$PROJECT_ROOT/tests/fixtures/dummy.ipa"
     export ENABLE_IOS_KEYCHAIN_ACCESS_GROUP_REMAPPING="sometimes"
@@ -116,7 +128,7 @@ _mock_jq_discovery() {
 
     assert_failure
     assert_output --partial "enable-ios-keychain-access-group-remapping must be true or false"
-    refute_output --partial '"enable_ios_keychain_access_group_remapping"'
+    refute_output --partial '"enable_ios_resigning_compatibility"'
 }
 
 @test "wait=false falls back to the batch link when the initial status response is invalid" {

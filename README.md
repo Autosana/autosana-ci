@@ -40,10 +40,10 @@ Upload the artifact with its real extension — don't re-zip a `.ipa`. The
 extension determines the target: a `.ipa` runs on **real devices**, while a
 zipped `.app` bundle (`.zip`) runs on the **iOS simulator**.
 
-For apps that use Team-ID-prefixed keychain access groups, set
-`enable-ios-keychain-access-group-remapping: true` once. The preference is
-saved on the app and inherited by future `.ipa` uploads. Set it to `false` to
-disable remapping for the app.
+For apps that need shared-device compatibility shims (Keychain access groups, App Groups, MSAL), set
+`enable-ios-resigning-compatibility: true` once. The preference is saved on
+the app and inherited by future `.ipa` uploads. Set it to `false` to disable
+compatibility shims for the app.
 
 ## Web usage
 
@@ -80,7 +80,7 @@ Shared optional inputs:
 - `priority`: Whole number from 1 to 100 (default 50). Higher priority starts first when your workspace's tests wait. Needs a flow, suite, folder, or label selector. See [Run priority](https://docs.autosana.ai/suites#run-priority).
 - `limit-to-unmetered-slots`: `true` or `false`. `true`: the tests this step starts use only your company's unmetered slots and pay no device time. They wait when no slot is free. Set `timeout-minutes` on the job to stop the step sooner. Canceling the job does not cancel the Autosana runs. `false`: the tests may pay for device time. Omitted: your company's setting applies. Applies when an ID, key, folder, or label selector triggers tests. Runs that an upload starts through an automation follow your company's setting.
 - `wait`: Whether to wait for triggered flows to finish and gate the job on their result. Defaults to `true`. Set to `false` to trigger the flows, print their run links, and exit immediately without blocking CI (fire-and-forget). Applies when any flow, suite, folder, or label selector triggers tests. With either value, the step fails when Autosana does not start a requested test or suite. Snoozed tests do not count.
-- `enable-ios-keychain-access-group-remapping`: iOS `.ipa` only. Persist whether future IPA uploads should remap Team-ID-prefixed keychain access groups after cloud re-signing. Omit it to inherit the app's saved preference.
+- `enable-ios-resigning-compatibility`: iOS `.ipa` only. Persist whether `.ipa` uploads apply iOS re-signing compatibility shims (Keychain, App Groups, MSAL) on shared physical devices. Omit it to inherit the app's saved preference. (`enable-ios-keychain-access-group-remapping` remains accepted as a deprecated alias.)
 - `physical-device`: Mobile runs only. Set to `true` to run on real hardware. Defaults to `false`.
 - `device-model`: Mobile runs only. Model from the Autosana device catalog, such as `Pixel 10 Pro`, or `latest`. Two-device flows use it for both devices.
 - `os-version`: Mobile runs only. OS version supported by the selected model, such as `17`, or `latest`. Two-device flows use it for both devices.
@@ -354,7 +354,7 @@ other jobs wait only for the upload, not the build. A job without a build waits 
 start of the action for that upload, then fails with `No build for commit <sha>`. If the commit already has a build,
 for example from an earlier run of the workflow, it uses that build at once. It
 needs a flow, suite, folder, or label selector, and ignores the upload-only
-inputs `name` and `enable-ios-keychain-access-group-remapping`.
+inputs `name` and `enable-ios-resigning-compatibility`.
 
 ```yaml
 jobs:

@@ -23,6 +23,7 @@ _common_setup() {
     export LOCATION=""
     export AUTOSANA_API_URL="http://mock-api.local"
     export VARIABLES=""
+    export ENABLE_IOS_RESIGNING_COMPATIBILITY=""
     export ENABLE_IOS_KEYCHAIN_ACCESS_GROUP_REMAPPING=""
     export SUITE_IDS=""
     export FLOW_IDS=""
