@@ -853,8 +853,8 @@ CONFIRM_PAYLOAD=$(jq -n \
   } + (if $platform != "chrome-extension" and $environment != "" then {environment: $environment} else {} end)
     + (if $platform != "chrome-extension" and $app_id != "" then {app_id: $app_id} else {} end)
     + (if $variables != "" then {variables: $variables} else {} end)
-    + (if $resigning_compatibility == "true" then {enable_ios_resigning_compatibility: true}
-       elif $resigning_compatibility == "false" then {enable_ios_resigning_compatibility: false}
+    + (if $resigning_compatibility == "true" then {enable_ios_resigning_compatibility: true, enable_ios_keychain_access_group_remapping: true}
+       elif $resigning_compatibility == "false" then {enable_ios_resigning_compatibility: false, enable_ios_keychain_access_group_remapping: false}
        else {} end)
     + (if $location != "" then {location: $location} else {} end)
     + (if $locale != "" then {locale: $locale} else {} end)')

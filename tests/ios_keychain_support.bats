@@ -22,6 +22,7 @@ setup() {
     run bash "$ENTRYPOINT"
     assert_success
     assert_output --partial '"enable_ios_resigning_compatibility": true'
+    assert_output --partial '"enable_ios_keychain_access_group_remapping": true'
 }
 
 @test "ios ipa: resigning compatibility disabled via primary input" {
@@ -29,6 +30,7 @@ setup() {
     run bash "$ENTRYPOINT"
     assert_success
     assert_output --partial '"enable_ios_resigning_compatibility": false'
+    assert_output --partial '"enable_ios_keychain_access_group_remapping": false'
 }
 
 @test "ios ipa: deprecated remapping alias enabled still works" {
@@ -36,6 +38,7 @@ setup() {
     run bash "$ENTRYPOINT"
     assert_success
     assert_output --partial '"enable_ios_resigning_compatibility": true'
+    assert_output --partial '"enable_ios_keychain_access_group_remapping": true'
 }
 
 @test "ios ipa: deprecated remapping alias disabled still works" {
@@ -43,6 +46,7 @@ setup() {
     run bash "$ENTRYPOINT"
     assert_success
     assert_output --partial '"enable_ios_resigning_compatibility": false'
+    assert_output --partial '"enable_ios_keychain_access_group_remapping": false'
 }
 
 @test "ios ipa: matching primary and deprecated inputs succeed" {
@@ -51,6 +55,7 @@ setup() {
     run bash "$ENTRYPOINT"
     assert_success
     assert_output --partial '"enable_ios_resigning_compatibility": true'
+    assert_output --partial '"enable_ios_keychain_access_group_remapping": true'
 }
 
 @test "ios ipa: conflicting primary and deprecated inputs fail before upload" {
@@ -60,6 +65,7 @@ setup() {
     assert_failure
     assert_output --partial "Conflicting values for enable-ios-resigning-compatibility and enable-ios-keychain-access-group-remapping"
     refute_output --partial '"enable_ios_resigning_compatibility"'
+    refute_output --partial '"enable_ios_keychain_access_group_remapping"'
 }
 
 @test "ios zip: resigning compatibility preference not sent for simulator builds" {
@@ -68,6 +74,7 @@ setup() {
     run bash "$ENTRYPOINT"
     assert_success
     refute_output --partial '"enable_ios_resigning_compatibility"'
+    refute_output --partial '"enable_ios_keychain_access_group_remapping"'
 }
 
 @test "android: resigning compatibility preference not sent" {
@@ -77,4 +84,5 @@ setup() {
     run bash "$ENTRYPOINT"
     assert_success
     refute_output --partial '"enable_ios_resigning_compatibility"'
+    refute_output --partial '"enable_ios_keychain_access_group_remapping"'
 }
