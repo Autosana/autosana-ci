@@ -15,8 +15,12 @@ inputs:
   build-path:
     description: "[Mobile/Extension] Full path to the build artifact. Android: .apk (.aab is not supported). iOS: .ipa or a zipped .app bundle. Chrome extension: .zip of the unpacked Manifest V3 extension directory. [Mobile, optional] Leave it empty to skip the upload and run the selected tests on the build already uploaded for this commit; the action waits up to 10 minutes for that build."
     required: false
+  enable-ios-resigning-compatibility:
+    description: "[iOS] Persist whether .ipa builds apply iOS re-signing compatibility shims (Keychain, App Groups, MSAL) on shared physical devices. Omit to use the app's saved preference."
+    required: false
   enable-ios-keychain-access-group-remapping:
-    description: "[iOS] Persist whether .ipa builds should remap Team-ID-prefixed keychain access groups after cloud re-signing. Omit to use the app's saved preference."
+    description: "[iOS, deprecated] Alias for enable-ios-resigning-compatibility."
+    deprecationMessage: "Use enable-ios-resigning-compatibility instead."
     required: false
   physical-device:
     description: "[Mobile runs] Run on real hardware. Defaults to false."
@@ -144,6 +148,7 @@ runs:
         # Mobile inputs
         BUNDLE_ID: ${{ inputs.bundle-id }}
         BUILD_PATH: ${{ inputs.build-path }}
+        ENABLE_IOS_RESIGNING_COMPATIBILITY: ${{ inputs.enable-ios-resigning-compatibility }}
         ENABLE_IOS_KEYCHAIN_ACCESS_GROUP_REMAPPING: ${{ inputs.enable-ios-keychain-access-group-remapping }}
         PHYSICAL_DEVICE: ${{ inputs.physical-device }}
         DEVICE_MODEL: ${{ inputs.device-model }}

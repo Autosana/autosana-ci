@@ -601,7 +601,10 @@ fi
 # ============================================================
 if [ "$PLATFORM" != "web" ] && [ -z "$BUILD_PATH" ]; then
   echo "⏭️  No build-path: skipping the upload. Tests run on the build uploaded for commit $COMMIT_SHA."
-  for upload_input in "name:$APP_NAME" "enable-ios-keychain-access-group-remapping:$ENABLE_IOS_KEYCHAIN_ACCESS_GROUP_REMAPPING"; do
+  for upload_input in \
+    "name:$APP_NAME" \
+    "enable-ios-resigning-compatibility:$ENABLE_IOS_RESIGNING_COMPATIBILITY" \
+    "enable-ios-keychain-access-group-remapping:$ENABLE_IOS_KEYCHAIN_ACCESS_GROUP_REMAPPING"; do
     if [ -n "${upload_input#*:}" ]; then
       echo "⚠️  '${upload_input%%:*}' applies only to uploads; ignoring it because build-path is empty."
     fi
@@ -619,15 +622,44 @@ echo "   Extracted FILENAME: $FILENAME"
 echo "   File size: $(ls -lh "$BUILD_PATH" 2>/dev/null | awk '{print $5}' || echo 'File not found')"
 echo "   File permissions: $(ls -la "$BUILD_PATH" 2>/dev/null | awk '{print $1}' || echo 'File not found')"
 
+parse_optional_bool_input() {
+  local raw_value="$1"
+  local input_name="$2"
+  case "$(echo "$raw_value" | tr '[:upper:]' '[:lower:]')" in
+    "") _PARSED_BOOL="" ;;
+    true|1|yes) _PARSED_BOOL="true" ;;
+    false|0|no) _PARSED_BOOL="false" ;;
+    *)
+      echo "❌ ERROR: $input_name must be true or false"
+      exit 1
+      ;;
+  esac
+}
+
+RESIGNING_COMPATIBILITY_VALUE=""
+FILENAME_LOWER=$(echo "$FILENAME" | tr '[:upper:]' '[:lower:]')
 # Surface which iOS target this artifact maps to. The backend derives the
 # stored extension from the filename: .ipa -> real device, a zipped .app -> simulator.
 # A device build must be a .ipa; a re-zipped .ipa (.zip) is treated as a
 # simulator build and won't run on real devices.
 case "$(echo "$PLATFORM" | tr '[:upper:]' '[:lower:]')" in
   ios*)
-    case "$(echo "$FILENAME" | tr '[:upper:]' '[:lower:]')" in
-      *.ipa) echo "   iOS build type: real device (.ipa)" ;;
-      *)     echo "   iOS build type: simulator (zipped .app). Upload a .ipa to test on physical devices." ;;
+    case "$FILENAME_LOWER" in
+      *.ipa)
+        echo "   iOS build type: real device (.ipa)"
+        parse_optional_bool_input "${ENABLE_IOS_RESIGNING_COMPATIBILITY:-}" "enable-ios-resigning-compatibility"
+        RESIGNING_COMPATIBILITY_PRIMARY="$_PARSED_BOOL"
+        parse_optional_bool_input "${ENABLE_IOS_KEYCHAIN_ACCESS_GROUP_REMAPPING:-}" "enable-ios-keychain-access-group-remapping"
+        RESIGNING_COMPATIBILITY_LEGACY="$_PARSED_BOOL"
+        if [ -n "$RESIGNING_COMPATIBILITY_PRIMARY" ] && [ -n "$RESIGNING_COMPATIBILITY_LEGACY" ] && [ "$RESIGNING_COMPATIBILITY_PRIMARY" != "$RESIGNING_COMPATIBILITY_LEGACY" ]; then
+          echo "❌ ERROR: Conflicting values for enable-ios-resigning-compatibility and enable-ios-keychain-access-group-remapping"
+          exit 1
+        fi
+        RESIGNING_COMPATIBILITY_VALUE="${RESIGNING_COMPATIBILITY_PRIMARY:-$RESIGNING_COMPATIBILITY_LEGACY}"
+        ;;
+      *)
+        echo "   iOS build type: simulator (zipped .app). Upload a .ipa to test on physical devices."
+        ;;
     esac
     ;;
 esac
@@ -781,34 +813,14 @@ echo ""
 echo "🔄 Step 4: Confirming upload..."
 echo "   API Endpoint: $API_BASE_URL/api/ci/confirm-upload"
 
-# For iOS IPAs, explicitly true/false persists the app preference. An omitted
-# input lets confirm-upload inherit the app's saved preference.
-KEYCHAIN_REMAPPING_VALUE=""
-FILENAME_LOWER=$(echo "$FILENAME" | tr '[:upper:]' '[:lower:]')
-case "$(echo "$PLATFORM" | tr '[:upper:]' '[:lower:]')" in
-  ios*)
-    if [[ "$FILENAME_LOWER" == *.ipa ]]; then
-      case "$(echo "${ENABLE_IOS_KEYCHAIN_ACCESS_GROUP_REMAPPING:-}" | tr '[:upper:]' '[:lower:]')" in
-        "") KEYCHAIN_REMAPPING_VALUE="" ;;
-        true|1|yes) KEYCHAIN_REMAPPING_VALUE="true" ;;
-        false|0|no) KEYCHAIN_REMAPPING_VALUE="false" ;;
-        *)
-          echo "❌ ERROR: enable-ios-keychain-access-group-remapping must be true or false"
-          exit 1
-          ;;
-      esac
-    fi
-    ;;
-esac
-
 if [[ "$FILENAME_LOWER" == *.ipa ]] && echo "$PLATFORM" | tr '[:upper:]' '[:lower:]' | grep -q '^ios'; then
   CONFIRM_MAX_TIME=900
-  if [ "$KEYCHAIN_REMAPPING_VALUE" = "true" ]; then
-    echo "   iOS keychain access-group remapping: enabled"
-  elif [ "$KEYCHAIN_REMAPPING_VALUE" = "false" ]; then
-    echo "   iOS keychain access-group remapping: disabled"
+  if [ "$RESIGNING_COMPATIBILITY_VALUE" = "true" ]; then
+    echo "   iOS re-signing compatibility: enabled"
+  elif [ "$RESIGNING_COMPATIBILITY_VALUE" = "false" ]; then
+    echo "   iOS re-signing compatibility: disabled"
   else
-    echo "   iOS keychain access-group remapping: using saved app preference"
+    echo "   iOS re-signing compatibility: using saved app preference"
   fi
 else
   CONFIRM_MAX_TIME=60
@@ -826,7 +838,7 @@ CONFIRM_PAYLOAD=$(jq -n \
   --arg branch_name "$BRANCH_NAME" \
   --arg repo_full_name "$REPO_FULL_NAME" \
   --arg variables "$VARIABLES" \
-  --arg keychain_remapping "$KEYCHAIN_REMAPPING_VALUE" \
+  --arg resigning_compatibility "$RESIGNING_COMPATIBILITY_VALUE" \
   --arg app_id "$APP_ID" \
   --arg location "$LOCATION_CODE" \
   --arg locale "$LOCALE_CODE" \
@@ -841,8 +853,8 @@ CONFIRM_PAYLOAD=$(jq -n \
   } + (if $platform != "chrome-extension" and $environment != "" then {environment: $environment} else {} end)
     + (if $platform != "chrome-extension" and $app_id != "" then {app_id: $app_id} else {} end)
     + (if $variables != "" then {variables: $variables} else {} end)
-    + (if $keychain_remapping == "true" then {enable_ios_keychain_access_group_remapping: true}
-       elif $keychain_remapping == "false" then {enable_ios_keychain_access_group_remapping: false}
+    + (if $resigning_compatibility == "true" then {enable_ios_resigning_compatibility: true, enable_ios_keychain_access_group_remapping: true}
+       elif $resigning_compatibility == "false" then {enable_ios_resigning_compatibility: false, enable_ios_keychain_access_group_remapping: false}
        else {} end)
     + (if $location != "" then {location: $location} else {} end)
     + (if $locale != "" then {locale: $locale} else {} end)')
