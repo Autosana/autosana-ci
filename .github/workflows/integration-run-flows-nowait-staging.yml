@@ -31,3 +31,5 @@ jobs:
           url: https://dashboard.staging.autosana.ai/login
           flow-ids: feeec631-bed1-43fe-ac16-ed65e4b9bd19
           wait: false
+          # Autosana shows the result on the commit after this job ends.
+          check-name: "Autosana: no-wait flow"

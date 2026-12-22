@@ -63,6 +63,17 @@ _assert_key_absent() {
     assert_output --partial "The GitHub check 'E2E Android' on commit"
 }
 
+@test "a missing check is reported" {
+    export CHECK_NAME="E2E Android"
+    export WAIT="false"
+
+    run bash "$ENTRYPOINT"
+
+    assert_success
+    assert_output --partial "⚠️  Autosana did not create the GitHub check 'E2E Android', so the result will not show on the commit."
+    refute_output --partial "shows the result when they finish"
+}
+
 @test "wait=false promises no check without a check-name" {
     export WAIT="false"
 

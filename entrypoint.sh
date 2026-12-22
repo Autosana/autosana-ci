@@ -1498,6 +1498,8 @@ echo "   Batch ID: $BATCH_ID"
 CHECK_URL=$(echo "$JSON_RESPONSE" | jq -r '.check.url // empty')
 if [ -n "$CHECK_URL" ]; then
   echo "   GitHub check: $CHECK_URL"
+elif [ -n "$CHECK_NAME_VALUE" ]; then
+  echo "⚠️  Autosana did not create the GitHub check '$CHECK_NAME_VALUE', so the result will not show on the commit."
 fi
 
 # A 200 can still carry reasons why some requested tests did not start.
