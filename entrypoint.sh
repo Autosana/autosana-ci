@@ -424,6 +424,18 @@ if [ -n "$PRIORITY_VALUE" ]; then
   fi
 fi
 
+# Autosana puts the result on the commit as a GitHub check with this name.
+CHECK_NAME_VALUE=$(printf '%s' "${CHECK_NAME:-}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+if [ -n "$CHECK_NAME_VALUE" ]; then
+  if [[ "$CHECK_NAME_VALUE" == *$'\n'* ]] || [ "${#CHECK_NAME_VALUE}" -gt 255 ]; then
+    echo "❌ ERROR: 'check-name' must be one line of text, at most 255 characters."
+    exit 1
+  fi
+  if ! has_test_selector; then
+    echo "⚠️  The action ignores 'check-name' because this step selects no flow, suite, folder, or label."
+  fi
+fi
+
 # true: the tests this step starts use only unmetered slots. false: they may pay for device time.
 LIMIT_TO_UNMETERED_SLOTS_JSON="null"
 LIMIT_TO_UNMETERED_SLOTS_VALUE=$(printf '%s' "${LIMIT_TO_UNMETERED_SLOTS:-}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | tr '[:upper:]' '[:lower:]')
@@ -1301,6 +1313,7 @@ if [ "$PLATFORM" = "web" ]; then
     --argjson dependencies "$DEPENDENCIES_JSON" \
     --argjson max_tests_at_once "$MAX_CONCURRENCY_JSON" \
     --argjson priority "$PRIORITY_JSON" \
+    --arg check_name "$CHECK_NAME_VALUE" \
     --argjson limit_to_unmetered_slots "$LIMIT_TO_UNMETERED_SLOTS_JSON" \
     '{app_id: $app_id, repo_full_name: $repo_full_name, ref: $ref}
      + (if $app_build_id != "" then {app_build_id: $app_build_id} else {} end)
@@ -1321,6 +1334,7 @@ if [ "$PLATFORM" = "web" ]; then
      + (if $locale != "" then {locale: $locale} else {} end)
      + (if $max_tests_at_once != null then {max_tests_at_once: $max_tests_at_once} else {} end)
      + (if $priority != null then {priority: $priority} else {} end)
+     + (if $check_name != "" then {check_name: $check_name} else {} end)
      + (if $limit_to_unmetered_slots != null then {limit_to_unmetered_slots: $limit_to_unmetered_slots} else {} end)')
   # kcov-ignore-end
 else
@@ -1354,6 +1368,7 @@ else
     --argjson folder_paths "$FOLDER_PATHS_JSON" \
     --argjson max_tests_at_once "$MAX_CONCURRENCY_JSON" \
     --argjson priority "$PRIORITY_JSON" \
+    --arg check_name "$CHECK_NAME_VALUE" \
     --argjson limit_to_unmetered_slots "$LIMIT_TO_UNMETERED_SLOTS_JSON" \
     '{bundle_id: $bundle_id, platform: $platform, repo_full_name: $repo_full_name, ref: $ref}
      + (if $app_id != "" then {app_id: $app_id} else {} end)
@@ -1383,6 +1398,7 @@ else
      + (if $locale != "" then {locale: $locale} else {} end)
      + (if $max_tests_at_once != null then {max_tests_at_once: $max_tests_at_once} else {} end)
      + (if $priority != null then {priority: $priority} else {} end)
+     + (if $check_name != "" then {check_name: $check_name} else {} end)
      + (if $limit_to_unmetered_slots != null then {limit_to_unmetered_slots: $limit_to_unmetered_slots} else {} end)')
   # kcov-ignore-end
 fi
@@ -1479,6 +1495,12 @@ else
   echo "✅ Triggered $FLOW_RUN_COUNT flow(s)"
 fi
 echo "   Batch ID: $BATCH_ID"
+CHECK_URL=$(echo "$JSON_RESPONSE" | jq -r '.check.url // empty')
+if [ -n "$CHECK_URL" ]; then
+  echo "   GitHub check: $CHECK_URL"
+elif [ -n "$CHECK_NAME_VALUE" ]; then
+  echo "⚠️  Autosana did not create the GitHub check '$CHECK_NAME_VALUE', so the result will not show on the commit."
+fi
 
 # A 200 can still carry reasons why some requested tests did not start.
 NOT_STARTED_COUNT=$(echo "$JSON_RESPONSE" | jq '.errors | if type == "array" then length else 0 end')
@@ -1561,6 +1583,9 @@ if [ "$WAIT_LOWER" = "false" ]; then
     echo "   $FLOW_RUN_COUNT flow(s) are running on Autosana — track them at the links above or in the dashboard."
   else
     echo "   $FLOW_RUN_COUNT flow(s) are running on Autosana — track them in the dashboard (batch $BATCH_ID)."
+  fi
+  if [ -n "$CHECK_URL" ]; then
+    echo "   The GitHub check '$CHECK_NAME_VALUE' on commit $COMMIT_SHA shows the result when they finish."
   fi
   exit_ok_unless_tests_not_started
 fi

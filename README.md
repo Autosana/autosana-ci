@@ -79,6 +79,7 @@ Shared optional inputs:
 - `max-concurrency`: A whole number from 1 to 1000. Of the tests the step starts, at most this many run concurrently, and the rest wait their turn, so a capped run takes longer. For this run it overrides each suite's saved limit, and it applies when any flow, suite, folder, or label selector triggers tests. Runs that an upload starts through an automation use the limit saved on that automation.
 - `priority`: Whole number from 1 to 100 (default 50). Higher priority starts first when your workspace's tests wait. Needs a flow, suite, folder, or label selector. See [Run priority](https://docs.autosana.ai/suites#run-priority).
 - `limit-to-unmetered-slots`: `true` or `false`. `true`: the tests this step starts use only your company's unmetered slots and pay no device time. They wait when no slot is free. Set `timeout-minutes` on the job to stop the step sooner. Canceling the job does not cancel the Autosana runs. `false`: the tests may pay for device time. Omitted: your company's setting applies. Applies when an ID, key, folder, or label selector triggers tests. Runs that an upload starts through an automation follow your company's setting.
+- `check-name`: Name of a GitHub check that shows the result on the commit, so the job does not have to wait for it. Needs a flow, suite, folder, or label selector. See [Show the result as a GitHub check](#show-the-result-as-a-github-check).
 - `wait`: Whether to wait for triggered flows to finish and gate the job on their result. Defaults to `true`. Set to `false` to trigger the flows, print their run links, and exit immediately without blocking CI (fire-and-forget). Applies when any flow, suite, folder, or label selector triggers tests. With either value, the step fails when Autosana does not start a requested test or suite. Snoozed tests do not count.
 - `enable-ios-resigning-compatibility`: iOS `.ipa` only. Persist whether `.ipa` uploads apply iOS re-signing compatibility shims (Keychain, App Groups, MSAL) on shared physical devices. Omit it to inherit the app's saved preference. (`enable-ios-keychain-access-group-remapping` remains accepted as a deprecated alias.)
 - `physical-device`: Mobile runs only. Set to `true` to run on real hardware. Defaults to `false`.
@@ -339,6 +340,31 @@ By default, when you pass a flow, suite, or label selector, the action waits for
 ```
 
 With either `wait` value, the step fails when Autosana does not start a requested test or suite. Snoozed tests do not count. The log lists each reason.
+
+The workflow job no longer shows whether the tests passed. To see the result on the commit and the pull request, set `check-name`.
+
+### Show the result as a GitHub check
+
+With `check-name`, Autosana puts a check with that name on the commit. It is in progress when the step ends, links to the run, and turns green or red when the tests end. Use it with `wait: false`, so you do not pay for a runner that waits:
+
+```yaml
+- uses: autosana/autosana-ci@main
+  with:
+    api-key: ${{ secrets.AUTOSANA_KEY }}
+    platform: ios
+    bundle-id: com.example.app
+    build-path: ./build/MyApp.app.zip
+    labels: "smoke"
+    wait: false
+    check-name: "E2E iOS"
+```
+
+- The check passes by the same rule as a job that waits. A failed, stopped, or skipped test, or a test that did not start, turns it red. Snoozed tests do not count.
+- Give each step on a commit its own name, for example one per device. A second step with the same name replaces the first one's result. Use a name that no workflow job has.
+- If you re-run a test in Autosana, or re-run the job, the same check shows the new result.
+- After 24 hours without a result, the check turns red.
+- To block merges on the result, make the check required in your branch protection rules or ruleset.
+- The Autosana GitHub App must have access to the repository. If GitHub refuses the check, the step fails and no tests start.
 
 ### Snoozed tests
 
