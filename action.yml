@@ -15,8 +15,12 @@ inputs:
   build-path:
     description: "[Mobile/Extension] Full path to the build artifact. Android: .apk (.aab is not supported). iOS: .ipa or a zipped .app bundle. Chrome extension: .zip of the unpacked Manifest V3 extension directory. [Mobile, optional] Leave it empty to skip the upload and run the selected tests on the build already uploaded for this commit; the action waits up to 10 minutes for that build."
     required: false
+  enable-ios-resigning-compatibility:
+    description: "[iOS] Persist whether .ipa builds apply iOS re-signing compatibility shims (Keychain, App Groups, MSAL) on shared physical devices. Omit to use the app's saved preference."
+    required: false
   enable-ios-keychain-access-group-remapping:
-    description: "[iOS] Persist whether .ipa builds should remap Team-ID-prefixed keychain access groups after cloud re-signing. Omit to use the app's saved preference."
+    description: "[iOS, deprecated] Alias for enable-ios-resigning-compatibility."
+    deprecationMessage: "Use enable-ios-resigning-compatibility instead."
     required: false
   physical-device:
     description: "[Mobile runs] Run on real hardware. Defaults to false."
@@ -122,8 +126,11 @@ inputs:
   limit-to-unmetered-slots:
     description: "true or false. true: the tests this step starts use only your company's unmetered slots and pay no device time. They wait when no slot is free. false: the tests may pay for device time. Omitted: your company's setting applies. Applies when an ID, key, folder, or label selector triggers tests. Runs that an upload starts through an automation follow your company's setting."
     required: false
+  check-name:
+    description: "Name of a GitHub check that shows the result on the commit. Autosana starts it as in progress and turns it green or red when the tests end, so the job can use 'wait: false'. Give each step its own name, different from the job's name. Needs a flow, suite, folder, or label selector."
+    required: false
   wait:
-    description: "Wait for triggered flows to finish and gate the job on their result (default: true). Set to 'false' to trigger the flows, print their run links, and exit immediately without blocking CI. Applies when an ID, key, folder, or label selector triggers tests. With either value, the step fails when Autosana does not start a requested test or suite. Snoozed tests do not count."
+    description: "Wait for triggered flows to finish and gate the job on their result (default: true). Set to 'false' to trigger the flows, print their run links, and exit immediately without blocking CI. Set 'check-name' to still see the result on the commit. Applies when an ID, key, folder, or label selector triggers tests. With either value, the step fails when Autosana does not start a requested test or suite. Snoozed tests do not count."
     required: false
     default: "true"
 outputs:
@@ -144,6 +151,7 @@ runs:
         # Mobile inputs
         BUNDLE_ID: ${{ inputs.bundle-id }}
         BUILD_PATH: ${{ inputs.build-path }}
+        ENABLE_IOS_RESIGNING_COMPATIBILITY: ${{ inputs.enable-ios-resigning-compatibility }}
         ENABLE_IOS_KEYCHAIN_ACCESS_GROUP_REMAPPING: ${{ inputs.enable-ios-keychain-access-group-remapping }}
         PHYSICAL_DEVICE: ${{ inputs.physical-device }}
         DEVICE_MODEL: ${{ inputs.device-model }}
@@ -181,4 +189,5 @@ runs:
         MAX_CONCURRENCY: ${{ inputs.max-concurrency }}
         PRIORITY: ${{ inputs.priority }}
         LIMIT_TO_UNMETERED_SLOTS: ${{ inputs.limit-to-unmetered-slots }}
+        CHECK_NAME: ${{ inputs.check-name }}
         WAIT: ${{ inputs.wait }}

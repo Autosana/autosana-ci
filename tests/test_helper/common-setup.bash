@@ -23,6 +23,7 @@ _common_setup() {
     export LOCATION=""
     export AUTOSANA_API_URL="http://mock-api.local"
     export VARIABLES=""
+    export ENABLE_IOS_RESIGNING_COMPATIBILITY=""
     export ENABLE_IOS_KEYCHAIN_ACCESS_GROUP_REMAPPING=""
     export SUITE_IDS=""
     export FLOW_IDS=""
@@ -40,6 +41,7 @@ _common_setup() {
     export DEVICE_IMAGE=""
     export MAX_CONCURRENCY=""
     export PRIORITY=""
+    export CHECK_NAME=""
     export LIMIT_TO_UNMETERED_SLOTS=""
     # Default to the blocking (wait) behavior so existing tests assert on the
     # full poll + summary path. No-wait tests override this explicitly.
