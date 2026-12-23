@@ -191,3 +191,6 @@ runs:
         LIMIT_TO_UNMETERED_SLOTS: ${{ inputs.limit-to-unmetered-slots }}
         CHECK_NAME: ${{ inputs.check-name }}
         WAIT: ${{ inputs.wait }}
+branding:
+  icon: "check-circle"
+  color: "blue"
