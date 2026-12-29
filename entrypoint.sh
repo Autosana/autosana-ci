@@ -1567,6 +1567,20 @@ if echo "$INIT_RESPONSE" | jq empty 2>/dev/null; then
   LINKS_PRINTED=true
 fi
 
+# Why the runs wait to start, by the API's waiting_for. A reason this version does not know prints nothing.
+print_wait_reason() {
+  case "$1" in
+    unmetered_slot) echo "⏳ Waiting for a free unmetered slot." ;;
+    usage_charge_failed) echo "⏳ Waiting: Autosana could not charge your company's card for usage. Pay what your company owes in Billing in the Autosana dashboard." ;;
+    renewal_unpaid) echo "⏳ Waiting: your company's plan payment failed. Update your card in Billing in the Autosana dashboard." ;;
+    spending_limit) echo "⏳ Waiting: your company reached its monthly spending limit. Raise the limit in Billing in the Autosana dashboard." ;;
+  esac
+}
+
+wait_reason() {
+  echo "$1" | jq -r '[.run_groups[]?.waiting_for? // empty][0] // ""' 2>/dev/null || true
+}
+
 # Fire-and-forget: flows are triggered and running on Autosana. Don't block
 # the CI job on results.
 if [ "$WAIT_LOWER" = "false" ]; then
@@ -1584,6 +1598,7 @@ if [ "$WAIT_LOWER" = "false" ]; then
   else
     echo "   $FLOW_RUN_COUNT flow(s) are running on Autosana — track them in the dashboard (batch $BATCH_ID)."
   fi
+  print_wait_reason "$(wait_reason "$INIT_RESPONSE")"
   if [ -n "$CHECK_URL" ]; then
     echo "   The GitHub check '$CHECK_NAME_VALUE' on commit $COMMIT_SHA shows the result when they finish."
   fi
@@ -1593,7 +1608,7 @@ fi
 echo "⏳ Waiting for results..."
 echo ""
 
-SLOT_WAIT_SHOWN=false
+WAIT_REASON_SHOWN=""
 while true; do
   # kcov-ignore-start
   STATUS_RESPONSE=$(curl -s -X GET "$API_BASE_URL/api/v1/runs/status?batch_id=$BATCH_ID" \
@@ -1657,13 +1672,10 @@ while true; do
     done
   done
 
-  # Say so when runs start waiting for a slot, and again only after a poll without the wait.
-  if echo "$STATUS_RESPONSE" | jq -e 'any(.run_groups[]?; .waiting_for? == "unmetered_slot")' >/dev/null 2>&1; then
-    [ "$SLOT_WAIT_SHOWN" = "true" ] || echo "⏳ Waiting for a free unmetered slot."
-    SLOT_WAIT_SHOWN=true
-  else
-    SLOT_WAIT_SHOWN=false
-  fi
+  # Say why runs wait, and again only after a poll with another reason or none.
+  WAIT_REASON=$(wait_reason "$STATUS_RESPONSE")
+  [ "$WAIT_REASON" = "$WAIT_REASON_SHOWN" ] || print_wait_reason "$WAIT_REASON"
+  WAIT_REASON_SHOWN="$WAIT_REASON"
 
   IS_COMPLETE=$(echo "$STATUS_RESPONSE" | jq -r '.is_complete')
   if [ "$IS_COMPLETE" = "true" ]; then

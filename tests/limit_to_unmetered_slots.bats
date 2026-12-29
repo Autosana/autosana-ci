@@ -182,7 +182,7 @@ _count_matches() {
     grep -cF -- "$1" <<< "$output" || true
 }
 
-# Writes one status response per poll: waiting, free (waiting_for null), old (no field), or done.
+# Writes one status response per poll: waiting, free (waiting_for null), old (no field), done, or any other waiting_for value.
 _poll_sequence() {
     export MOCK_POLL_RESPONSE_SEQUENCE_DIR="$BATS_TEST_TMPDIR/polls"
     export MOCK_POLL_RESPONSE_COUNTER_FILE="$BATS_TEST_TMPDIR/poll-count"
@@ -193,6 +193,8 @@ _poll_sequence() {
             waiting) group='{"name":"Smoke","status":"pending","waiting_for":"unmetered_slot","runs":[{"id":"run-1","name":"Login","url":"u","status":"pending"}]}' ;;
             free) group='{"name":"Smoke","status":"running","waiting_for":null,"runs":[{"id":"run-1","name":"Login","url":"u","status":"running"}]}' ;;
             old) group='{"name":"Smoke","status":"running","runs":[{"id":"run-1","name":"Login","url":"u","status":"running"}]}' ;;
+            done) ;;
+            *) group='{"name":"Smoke","status":"pending","waiting_for":"'"$state"'","runs":[{"id":"run-1","name":"Login","url":"u","status":"pending"}]}' ;;
         esac
         if [ "$state" = "done" ]; then
             cp "$PROJECT_ROOT/tests/fixtures/poll_all_passed.json" "$MOCK_POLL_RESPONSE_SEQUENCE_DIR/$n.json"
@@ -303,4 +305,51 @@ _poll_sequence() {
 
     assert_success
     [ "$(_count_matches "Waiting for a free unmetered slot")" -eq 0 ]
+}
+
+HOLDS=(
+    "usage_charge_failed|⏳ Waiting: Autosana could not charge your company's card for usage. Pay what your company owes in Billing in the Autosana dashboard."
+    "renewal_unpaid|⏳ Waiting: your company's plan payment failed. Update your card in Billing in the Autosana dashboard."
+    "spending_limit|⏳ Waiting: your company reached its monthly spending limit. Raise the limit in Billing in the Autosana dashboard."
+)
+
+@test "the poll says once why a company's runs are held" {
+    for hold in "${HOLDS[@]}"; do
+        rm -rf "$BATS_TEST_TMPDIR/polls" "$BATS_TEST_TMPDIR/poll-count"
+        _poll_sequence "${hold%%|*}" "${hold%%|*}" "${hold%%|*}" done
+
+        run bash "$ENTRYPOINT"
+
+        assert_success
+        [ "$(_count_lines "${hold#*|}")" -eq 1 ]
+    done
+}
+
+@test "the poll says when the reason changes" {
+    _poll_sequence usage_charge_failed usage_charge_failed waiting waiting done
+
+    run bash "$ENTRYPOINT"
+
+    assert_success
+    [ "$(_count_matches "could not charge your company's card")" -eq 1 ]
+    [ "$(_count_lines "$SLOT_WAIT_LINE")" -eq 1 ]
+}
+
+@test "a reason this version does not know prints nothing" {
+    _poll_sequence something_new something_new something_new done
+
+    run bash "$ENTRYPOINT"
+
+    assert_success
+    [ "$(_count_matches "⏳ Waiting:")" -eq 0 ]
+}
+
+@test "without waiting for results the step still says why the runs are held" {
+    export WAIT="false"
+    _poll_sequence usage_charge_failed
+
+    run bash "$ENTRYPOINT"
+
+    assert_success
+    [ "$(_count_matches "could not charge your company's card")" -eq 1 ]
 }
