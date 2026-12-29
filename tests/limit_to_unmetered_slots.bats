@@ -344,6 +344,18 @@ HOLDS=(
     [ "$(_count_matches "⏳ Waiting:")" -eq 0 ]
 }
 
+@test "an unknown reason does not hide a known one" {
+    _poll_sequence free something_new done
+    local poll="$MOCK_POLL_RESPONSE_SEQUENCE_DIR/2.json"
+    jq -c '.run_groups += [.run_groups[0] | .waiting_for = "unmetered_slot"]' "$poll" > "$poll.new"
+    mv "$poll.new" "$poll"
+
+    run bash "$ENTRYPOINT"
+
+    assert_success
+    [ "$(_count_lines "$SLOT_WAIT_LINE")" -eq 1 ]
+}
+
 @test "without waiting for results the step still says why the runs are held" {
     export WAIT="false"
     _poll_sequence usage_charge_failed

@@ -1567,18 +1567,17 @@ if echo "$INIT_RESPONSE" | jq empty 2>/dev/null; then
   LINKS_PRINTED=true
 fi
 
-# Why the runs wait to start, by the API's waiting_for. A reason this version does not know prints nothing.
-print_wait_reason() {
-  case "$1" in
-    unmetered_slot) echo "⏳ Waiting for a free unmetered slot." ;;
-    usage_charge_failed) echo "⏳ Waiting: Autosana could not charge your company's card for usage. Pay what your company owes in Billing in the Autosana dashboard." ;;
-    renewal_unpaid) echo "⏳ Waiting: your company's plan payment failed. Update your card in Billing in the Autosana dashboard." ;;
-    spending_limit) echo "⏳ Waiting: your company reached its monthly spending limit. Raise the limit in Billing in the Autosana dashboard." ;;
-  esac
-}
-
-wait_reason() {
-  echo "$1" | jq -r '[.run_groups[]?.waiting_for? // empty][0] // ""' 2>/dev/null || true
+# Why the runs of a status response wait to start: a line for the first waiting_for value this version knows.
+wait_line() {
+  local reason
+  for reason in $(echo "$1" | jq -r '.run_groups[]?.waiting_for? // empty' 2>/dev/null || true); do
+    case "$reason" in
+      unmetered_slot) echo "⏳ Waiting for a free unmetered slot."; return ;;
+      usage_charge_failed) echo "⏳ Waiting: Autosana could not charge your company's card for usage. Pay what your company owes in Billing in the Autosana dashboard."; return ;;
+      renewal_unpaid) echo "⏳ Waiting: your company's plan payment failed. Update your card in Billing in the Autosana dashboard."; return ;;
+      spending_limit) echo "⏳ Waiting: your company reached its monthly spending limit. Raise the limit in Billing in the Autosana dashboard."; return ;;
+    esac
+  done
 }
 
 # Fire-and-forget: flows are triggered and running on Autosana. Don't block
@@ -1598,7 +1597,7 @@ if [ "$WAIT_LOWER" = "false" ]; then
   else
     echo "   $FLOW_RUN_COUNT flow(s) are running on Autosana — track them in the dashboard (batch $BATCH_ID)."
   fi
-  print_wait_reason "$(wait_reason "$INIT_RESPONSE")"
+  wait_line "$INIT_RESPONSE"
   if [ -n "$CHECK_URL" ]; then
     echo "   The GitHub check '$CHECK_NAME_VALUE' on commit $COMMIT_SHA shows the result when they finish."
   fi
@@ -1608,7 +1607,7 @@ fi
 echo "⏳ Waiting for results..."
 echo ""
 
-WAIT_REASON_SHOWN=""
+WAIT_LINE_SHOWN=""
 while true; do
   # kcov-ignore-start
   STATUS_RESPONSE=$(curl -s -X GET "$API_BASE_URL/api/v1/runs/status?batch_id=$BATCH_ID" \
@@ -1673,9 +1672,9 @@ while true; do
   done
 
   # Say why runs wait, and again only after a poll with another reason or none.
-  WAIT_REASON=$(wait_reason "$STATUS_RESPONSE")
-  [ "$WAIT_REASON" = "$WAIT_REASON_SHOWN" ] || print_wait_reason "$WAIT_REASON"
-  WAIT_REASON_SHOWN="$WAIT_REASON"
+  WAIT_LINE=$(wait_line "$STATUS_RESPONSE")
+  [ -z "$WAIT_LINE" ] || [ "$WAIT_LINE" = "$WAIT_LINE_SHOWN" ] || echo "$WAIT_LINE"
+  WAIT_LINE_SHOWN="$WAIT_LINE"
 
   IS_COMPLETE=$(echo "$STATUS_RESPONSE" | jq -r '.is_complete')
   if [ "$IS_COMPLETE" = "true" ]; then
