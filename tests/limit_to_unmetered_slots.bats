@@ -311,6 +311,7 @@ HOLDS=(
     "usage_charge_failed|⏳ Waiting: Autosana could not charge your company's card for usage. Pay what your company owes in Billing in the Autosana dashboard."
     "renewal_unpaid|⏳ Waiting: your company's plan payment failed. Update your card in Billing in the Autosana dashboard."
     "spending_limit|⏳ Waiting: your company reached its monthly spending limit. Raise the limit in Billing in the Autosana dashboard."
+    "workspace_cap|⏳ Waiting: this workspace reached its monthly cap. Raise the cap in Billing in the Autosana dashboard."
 )
 
 @test "the poll says once why a company's runs are held" {

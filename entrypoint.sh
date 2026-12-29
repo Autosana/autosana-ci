@@ -1576,6 +1576,7 @@ wait_line() {
       usage_charge_failed) echo "⏳ Waiting: Autosana could not charge your company's card for usage. Pay what your company owes in Billing in the Autosana dashboard."; return ;;
       renewal_unpaid) echo "⏳ Waiting: your company's plan payment failed. Update your card in Billing in the Autosana dashboard."; return ;;
       spending_limit) echo "⏳ Waiting: your company reached its monthly spending limit. Raise the limit in Billing in the Autosana dashboard."; return ;;
+      workspace_cap) echo "⏳ Waiting: this workspace reached its monthly cap. Raise the cap in Billing in the Autosana dashboard."; return ;;
     esac
   done
 }
