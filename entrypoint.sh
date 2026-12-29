@@ -1573,6 +1573,7 @@ wait_line() {
   for reason in $(echo "$1" | jq -r '.run_groups[]?.waiting_for? // empty' 2>/dev/null || true); do
     case "$reason" in
       unmetered_slot) echo "⏳ Waiting for a free unmetered slot."; return ;;
+      workspace_device_limit) echo "⏳ Waiting for a device: this workspace is at its limit of devices at once."; return ;;
       usage_charge_failed) echo "⏳ Waiting: Autosana could not charge your company's card for usage. Pay what your company owes in Billing in the Autosana dashboard."; return ;;
       renewal_unpaid) echo "⏳ Waiting: your company's plan payment failed. Update your card in Billing in the Autosana dashboard."; return ;;
       spending_limit) echo "⏳ Waiting: your company reached its monthly spending limit. Raise the limit in Billing in the Autosana dashboard."; return ;;

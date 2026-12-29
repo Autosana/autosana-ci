@@ -341,7 +341,7 @@ By default, when you pass a flow, suite, or label selector, the action waits for
 
 With either `wait` value, the step fails when Autosana does not start a requested test or suite. Snoozed tests do not count. The log lists each reason.
 
-With either value, the log says why the tests wait to start when your company's payment failed, your company reached its spending limit, your workspace reached its cap, or no unmetered slot is free. They start on their own once that is resolved.
+With either value, the log says why the tests wait to start when your company's payment failed, your company reached its spending limit, your workspace reached its cap or its limit of devices at once, or no unmetered slot is free. They start on their own once that is resolved.
 
 The workflow job no longer shows whether the tests passed. To see the result on the commit and the pull request, set `check-name`.
 
